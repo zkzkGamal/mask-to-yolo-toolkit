@@ -6,8 +6,6 @@ dynamic class mapping using ground truth metadata, and dataset splitting.
 import os
 import random
 import shutil
-import pandas as pd
-import json
 from typing import Tuple, Optional, Dict, List
 from .base_converter import BaseConverter
 from ..utils.io import safe_read_image
@@ -19,6 +17,7 @@ from ..utils.helpers import (
     normalize_polygon_points,
     ensure_dir,
 )
+from ..utils.ground_truth import load_ground_truth, resolve_class_id
 from ..transforms.geometric import Resize
 from ..utils.logger import logger
 
@@ -87,86 +86,7 @@ class MaskToYoloConverter(BaseConverter):
             return False
 
     def _load_ground_truth(self, file_path: str) -> Dict[str, int]:
-        class_lookup = {}
-        isic_mapping = {
-            "AKIEC": 0,
-            "BCC": 1,
-            "BKL": 2,
-            "DF": 3,
-            "MEL": 4,
-            "NV": 5,
-            "VASC": 6,
-        }
-
-        def get_class_id_from_indicators(indicators: dict) -> int:
-            for col, val in indicators.items():
-                if val == 1 or val == 1.0 or str(val).strip() == "1":
-                    if col in isic_mapping:
-                        return isic_mapping[col]
-            for key in ["class_id", "class", "label"]:
-                if key in indicators:
-                    v = indicators[key]
-                    if isinstance(v, int):
-                        return v
-                    elif str(v).isdigit():
-                        return int(v)
-                    elif str(v) in isic_mapping:
-                        return isic_mapping[str(v)]
-            return 0
-
-        if file_path.endswith(".json"):
-            logger.info(f"Parsing ground truth metadata JSON: {file_path}")
-            with open(file_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-
-            if isinstance(data, dict):
-                for img_id, val in data.items():
-                    img_id = str(img_id).strip()
-                    if isinstance(val, dict):
-                        class_lookup[img_id] = get_class_id_from_indicators(val)
-                    elif isinstance(val, int):
-                        class_lookup[img_id] = val
-                    elif str(val).isdigit():
-                        class_lookup[img_id] = int(val)
-                    elif str(val) in isic_mapping:
-                        class_lookup[img_id] = isic_mapping[str(val)]
-                    else:
-                        class_lookup[img_id] = 0
-            elif isinstance(data, list):
-                for item in data:
-                    if not isinstance(item, dict):
-                        continue
-                    keys = list(item.keys())
-                    if not keys:
-                        continue
-                    id_key = keys[0]
-                    for k in keys:
-                        if any(x in k.lower() for x in ["image", "file", "name", "id"]):
-                            id_key = k
-                            break
-                    img_id = str(item[id_key]).strip()
-                    remaining = {k: v for k, v in item.items() if k != id_key}
-                    class_lookup[img_id] = get_class_id_from_indicators(remaining)
-        else:
-            logger.info(f"Parsing ground truth metadata CSV: {file_path}")
-            df = pd.read_csv(file_path)
-            id_col = df.columns[0]
-            class_cols = list(df.columns[1:])
-
-            col_to_class = {}
-            for col in class_cols:
-                if col in isic_mapping:
-                    col_to_class[col] = isic_mapping[col]
-                else:
-                    col_to_class[col] = len(col_to_class)
-
-            for _, row in df.iterrows():
-                img_id = str(row[id_col]).strip()
-                for col in class_cols:
-                    if row[col] == 1 or row[col] == 1.0 or str(row[col]).strip() == "1":
-                        class_lookup[img_id] = col_to_class[col]
-                        break
-        return class_lookup
+        return load_ground_truth(file_path)
 
     def convert_dataset(
         self,
@@ -230,15 +150,7 @@ class MaskToYoloConverter(BaseConverter):
 
                 class_id = default_class_id
                 if ground_truth:
-                    if base_name in class_lookup:
-                        class_id = class_lookup[base_name]
-                    else:
-                        matched = False
-                        for k, v in class_lookup.items():
-                            if base_name.startswith(k) or k.startswith(base_name):
-                                class_id = v
-                                matched = True
-                                break
+                    class_id = resolve_class_id(base_name, class_lookup, default_class_id)
 
                 output_txt = os.path.join(output_labels_dir, f"{base_name}.txt")
                 if self.convert_single(

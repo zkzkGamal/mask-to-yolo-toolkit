@@ -36,10 +36,16 @@ Items are ordered by impact for new users and package adoption.
 
 ## Follow-up updates
 
-- [ ] **5. Polygon simplification**
-  - Add `cv2.approxPolyDP` support (`--epsilon` / `--simplify`) to avoid huge polygon label files.
-- [ ] **6. Multi-class ground truth for polygons**
-  - Add `ground_truth` class mapping support to `MaskToPolygonConverter.convert_dataset`.
+- [x] **5. Polygon simplification**
+  - Added `epsilon` parameter to `MaskToPolygonConverter` and `cv2.approxPolyDP` contour simplification (0 disables).
+  - Added CLI aliases `--epsilon` / `--simplify` to `mask-to-polygon`.
+  - Degenerate simplified contours with fewer than 3 points are skipped.
+  - Added test confirming reduced point count and preserved reconstructed shape.
+- [x] **6. Multi-class ground truth for polygons**
+  - Moved shared CSV/JSON ground truth parsing to `utils/ground_truth.py` (`load_ground_truth`, `resolve_class_id`).
+  - Added `ground_truth` option to `MaskToPolygonConverter.convert_dataset` and CLI `mask-to-polygon` (`--ground-truth`).
+  - `MaskToYoloConverter` now delegates to the same shared ground truth utilities.
+  - Added CSV and JSON batch polygon mapping tests.
 - [ ] **7. Deduplicate `split_dataset`**
   - Move the duplicated split logic into a shared utility used by both converters.
 - [ ] **8. More annotation formats**

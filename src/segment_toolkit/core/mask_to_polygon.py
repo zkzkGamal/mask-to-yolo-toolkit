@@ -11,17 +11,37 @@ from typing import Tuple, Optional, Dict, List
 from .base_converter import BaseConverter
 from ..utils.io import safe_read_image
 from ..utils.helpers import ensure_dir
+from ..utils.ground_truth import load_ground_truth, resolve_class_id
 from ..utils.logger import logger
 from ..transforms.geometric import Resize
 
 class MaskToPolygonConverter(BaseConverter):
     """
     Converts segmentation masks (binary or multi-class RGB) into YOLO polygon label files.
+    Supports optional polygon simplification via approxPolyDP and ground truth CSV/JSON class mapping.
     """
 
-    def __init__(self, target_size: Tuple[int, int] = (640, 640)):
+    def __init__(self, target_size: Tuple[int, int] = (640, 640), epsilon: float = 0.0):
         self.target_size = target_size
+        self.epsilon = epsilon
         self.resize_transform = Resize(target_size)
+
+    def _extract_polygon(
+        self, contour: np.ndarray, width: int, height: int
+    ) -> Optional[List[float]]:
+        """
+        Simplifies a contour (when epsilon > 0) and normalizes its points to [0, 1].
+        """
+        if self.epsilon > 0:
+            contour = cv2.approxPolyDP(contour, self.epsilon, True)
+        if len(contour) < 3:
+            return None
+        polygon = []
+        for point in contour:
+            x, y = point[0]
+            polygon.append(x / width)
+            polygon.append(y / height)
+        return polygon
 
     def convert_single(
         self,
@@ -62,12 +82,9 @@ class MaskToPolygonConverter(BaseConverter):
                     mask_contour, _ = cv2.findContours(mask_binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
                     for contour in mask_contour:
                         if cv2.contourArea(contour) > 200:
-                            polygon = []
-                            for point in contour:
-                                x, y = point[0]
-                                polygon.append(x / W)
-                                polygon.append(y / H)
-                            polygons.append((polygon, class_name))
+                            polygon = self._extract_polygon(contour, W, H)
+                            if polygon is not None:
+                                polygons.append((polygon, class_name))
             else:
                 # Grayscale binary mask mode
                 mask = cv2.imread(mask_path, cv2.IMREAD_GRAYSCALE)
@@ -79,12 +96,9 @@ class MaskToPolygonConverter(BaseConverter):
                 mask_contour, _ = cv2.findContours(mask_binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
                 for contour in mask_contour:
                     if cv2.contourArea(contour) > 200:
-                        polygon = []
-                        for point in contour:
-                            x, y = point[0]
-                            polygon.append(x / W)
-                            polygon.append(y / H)
-                        polygons.append((polygon, class_id))
+                        polygon = self._extract_polygon(contour, W, H)
+                        if polygon is not None:
+                            polygons.append((polygon, class_id))
 
             if polygons:
                 ensure_dir(os.path.dirname(os.path.abspath(output_txt_path)))
@@ -112,6 +126,7 @@ class MaskToPolygonConverter(BaseConverter):
         output_labels_dir: str,
         default_class_id: int = 0,
         classes: Optional[List[Tuple[Tuple[int, int, int], str]]] = None,
+        ground_truth: Optional[str] = None,
     ) -> int:
         try:
             if not os.path.exists(images_dir):
@@ -120,6 +135,10 @@ class MaskToPolygonConverter(BaseConverter):
                 raise FileNotFoundError(f"Masks directory not found: {masks_dir}")
 
             ensure_dir(output_labels_dir)
+
+            class_lookup = {}
+            if ground_truth:
+                class_lookup = load_ground_truth(ground_truth)
 
             success_count = 0
             image_files = [
@@ -156,9 +175,13 @@ class MaskToPolygonConverter(BaseConverter):
                     logger.warning(f"No matching mask found for image: {img_file}")
                     continue
 
+                class_id = default_class_id
+                if ground_truth:
+                    class_id = resolve_class_id(base_name, class_lookup, default_class_id)
+
                 output_txt = os.path.join(output_labels_dir, f"{base_name}.txt")
                 if self.convert_single(
-                    os.path.join(images_dir, img_file), mask_file, output_txt, class_id=default_class_id, classes=classes
+                    os.path.join(images_dir, img_file), mask_file, output_txt, class_id=class_id, classes=classes
                 ):
                     success_count += 1
 

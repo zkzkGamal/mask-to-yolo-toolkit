@@ -9,11 +9,13 @@ Equipped with a flexible image-mask transform pipeline, exception handling, exte
 ## Features
 
 - **Bidirectional Conversions**:
-  - **Bounding Boxes**: Convert binary masks to YOLO format labels (supports standard axis-aligned or advanced minimum area rotated bounding boxes) and vice versa.
-  - **Polygon Segmentation**: Convert binary or multi-class color-coded masks to YOLO instance segmentation polygon coordinates and vice versa.
+  - **Bounding Boxes**: Convert binary masks with one or multiple objects to YOLO format labels (supports standard axis-aligned boxes and real YOLO-OBB 8-point rotated boxes) and vice versa.
+  - **Polygon Segmentation**: Convert binary or multi-class color-coded masks to YOLO instance segmentation polygon coordinates with optional contour simplification (`cv2.approxPolyDP`) and vice versa.
 - **Transform Pipeline (`Compose`, `Resize`, `Normalize`)**: Jointly apply spatial and pixel transforms (like resizing and normalizations) on both images and masks.
+- **Segmentation Metrics**: Evaluate mask overlap with built-in `compute_iou` and `compute_dice` utilities.
 - **Robust Exception Handling**: Prevents crashes on corrupted, missing, or empty files.
-- **Dynamic Dataset Matching**: Parse Ground Truth CSV or JSON files (supports multiple indicator formats) to automatically map filenames to diagnostic class IDs (e.g. standard ISIC classes).
+- **Dynamic Dataset Matching**: Parse Ground Truth CSV or JSON files (supports multiple indicator formats) to automatically map filenames to diagnostic class IDs (e.g. standard ISIC classes) for both bounding box and polygon datasets.
+- **Polygon Simplification**: Reduce oversized polygon labels by simplifying contours with `cv2.approxPolyDP` while preserving shape.
 - **YOLO Dataset Splitting**: Automatically partitions images and label files into standard `train` and `test` structures and generates the `data.yaml` configuration file.
 - **Visualization Overlays**: 
   - Overlay bounding boxes onto source images.
@@ -65,10 +67,13 @@ segment-toolkit mask-to-yolo \
   --ground-truth GroundTruth.csv
 ```
 *Options:*
-- `--rotated`: Use rotated minimum area rectangles (`cv2.minAreaRect`) written as YOLO-OBB 8-point corner coordinates instead of standard axis-aligned boxes. Masks with multiple objects produce one label line per object.
+- Standard mode writes one YOLO label line per external contour, ordered from largest to smallest (supports multi-object masks).
+- `--rotated`: Use rotated minimum area rectangles (`cv2.minAreaRect`) written as YOLO-OBB 8-point corner coordinates (`<class_id> x1 y1 x2 y2 x3 y3 x4 y4`) instead of standard axis-aligned boxes.
+- `--ground-truth PATH`: CSV/JSON ground truth metadata for automatic class ID mapping in batch mode.
 - `--resize WIDTH HEIGHT`: Set target size for resizing (default: 640 640).
 
 #### Convert YOLO Bounding Boxes to Masks
+Supports standard 5-field YOLO bounding boxes as well as YOLO-OBB / polygon lines.
 ```bash
 # Single File
 segment-toolkit yolo-to-mask \
@@ -109,7 +114,19 @@ segment-toolkit mask-to-polygon \
   --mask-dir masks/ \
   --output-dir labels/ \
   --classes classes.json
+
+# Batch directory with ground truth mapping and polygon simplification
+segment-toolkit mask-to-polygon \
+  --image-dir images/ \
+  --mask-dir masks/ \
+  --output-dir labels/ \
+  --ground-truth GroundTruth.csv \
+  --epsilon 3.0
 ```
+*Options:*
+- `--epsilon EPSILON` / `--simplify EPSILON`: Simplify polygon contours with `cv2.approxPolyDP` using this pixel tolerance (0 disables simplification).
+- `--ground-truth PATH`: CSV/JSON ground truth metadata for automatic class ID mapping in batch mode.
+- `--classes PATH`: JSON class/color configuration for multi-class color-coded masks.
 
 #### Convert YOLO Polygons back to Masks
 ```bash
@@ -183,7 +200,7 @@ transform_pipeline = Compose([
     Normalize()
 ])
 
-# 2. Bounding Box Converter
+# 2. Bounding Box Converter (multi-object; rotated writes YOLO-OBB 8-point corners)
 bbox_converter = MaskToYoloConverter(target_size=(640, 640), bbox_type="rotated")
 bbox_converter.convert_single(
     image_path="images/sample.jpg",
@@ -192,29 +209,68 @@ bbox_converter.convert_single(
     class_id=0
 )
 
-# 3. Multi-class Colored Mask to Polygon Converter
+# 3. Multi-class Colored Mask to Polygon Converter with simplification
 classes = [
     ((255, 0, 0), "lesion_red"),
     ((0, 255, 0), "lesion_green")
 ]
-poly_converter = MaskToPolygonConverter(target_size=(640, 640))
+poly_converter = MaskToPolygonConverter(target_size=(640, 640), epsilon=2.0)
 poly_converter.convert_single(
     image_path="images/sample.jpg",
     mask_path="masks/sample_colored.png",
     output_txt_path="labels/sample_poly.txt",
     classes=classes
 )
+
+# 4. Batch Polygon Conversion with Ground Truth Class Mapping
+poly_batch_converter = MaskToPolygonConverter(target_size=(640, 640), epsilon=3.0)
+poly_batch_converter.convert_dataset(
+    images_dir="images/",
+    masks_dir="masks/",
+    output_labels_dir="labels/",
+    ground_truth="GroundTruth.csv"
+)
 ```
 
 ---
 
-## Ground Truth JSON Format Example
-To feed multi-class configurations to CLI commands using `--classes`, prepare a JSON file listing color lists and class names:
+## Classes Configuration JSON Format
+To feed multi-class color configurations to CLI commands using `--classes`, prepare a JSON file listing color lists and class names:
 ```json
 [
   [[255, 0, 0], "lesion_red"],
   [[0, 255, 0], "lesion_green"]
 ]
+```
+
+## Ground Truth Metadata Formats (CSV / JSON)
+Ground truth files used with `--ground-truth` can be CSV files with one-hot indicator columns or JSON dictionaries/lists.
+
+```csv
+image,MEL,NV,BCC
+ISIC_0024306,0.0,1.0,0.0
+ISIC_0024307,1.0,0.0,0.0
+```
+
+```json
+{
+  "ISIC_0024306": {"MEL": 0, "NV": 1, "BCC": 0},
+  "ISIC_0024307": {"MEL": 1, "NV": 0, "BCC": 0}
+}
+```
+
+Built-in ISIC mapping: `AKIEC=0, BCC=1, BKL=2, DF=3, MEL=4, NV=5, VASC=6`.
+Custom columns are assigned sequential class IDs when the ISIC names are not present.
+
+---
+
+## Testing
+Run the unit tests and validation pipelines locally:
+
+```bash
+python -m pytest -q tests
+python scripts/validate_toolkit.py
+python scripts/validate_polygon.py
 ```
 
 ---

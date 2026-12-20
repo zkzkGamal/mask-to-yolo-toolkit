@@ -222,6 +222,8 @@ def mask_to_polygon(
     output_dir: Optional[str] = typer.Option(None, "--output-dir", help="Directory to save generated polygon label files."),
     class_id: int = typer.Option(0, help="Default Class ID to write."),
     classes: Optional[str] = typer.Option(None, help="Path to JSON file mapping classes to RGB color tuples."),
+    ground_truth: Optional[str] = typer.Option(None, help="Path to GroundTruth.csv/json file."),
+    epsilon: float = typer.Option(0.0, "--epsilon", "--simplify", help="Polygon simplification epsilon in pixels (0 disables simplification)."),
     resize_width: int = typer.Option(640, help="Resize target width."),
     resize_height: int = typer.Option(640, help="Resize target height."),
 ):
@@ -229,7 +231,7 @@ def mask_to_polygon(
     Convert binary/multi-class mask(s) to YOLO polygon labels.
     """
     classes_list = _load_classes_from_json(classes)
-    converter = MaskToPolygonConverter(target_size=(resize_width, resize_height))
+    converter = MaskToPolygonConverter(target_size=(resize_width, resize_height), epsilon=epsilon)
     
     provided = {
         "--image / --image-path": image,
@@ -284,6 +286,7 @@ def mask_to_polygon(
             output_dir,
             default_class_id=class_id,
             classes=classes_list,
+            ground_truth=ground_truth,
         )
     else:
         _log_error_and_exit("mask-to-polygon", provided, [], "either", req_single, req_dir)

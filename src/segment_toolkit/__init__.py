@@ -3,7 +3,7 @@ This package initializes the Segment Toolkit and exposes all primary classes, tr
 The components exposed in this package include:
 - Converters: BaseConverter, MaskToYoloConverter, YoloToMaskConverter, MaskToPolygonConverter, PolygonToMaskConverter
 - Transforms: BaseTransform, Compose, Resize, Normalize
-- Utilities: logger, safe_read_image, ensure_dir, get_contours, get_largest_contour, calculate_bbox, calculate_obb_corners, normalize_coordinates, denormalize_coordinates, normalize_polygon_points, draw_bbox_on_image, compute_iou, compute_dice
+- Utilities: logger, safe_read_image, ensure_dir, get_contours, get_largest_contour, calculate_bbox, calculate_obb_corners, normalize_coordinates, denormalize_coordinates, normalize_polygon_points, draw_bbox_on_image, compute_iou, compute_dice, load_ground_truth, resolve_class_id
 """
 from .__version__ import __version__
 
@@ -34,6 +34,8 @@ from .utils import (
     draw_bbox_on_image,
     compute_iou,
     compute_dice,
+    load_ground_truth,
+    resolve_class_id,
 )
 
 __all__ = [
@@ -60,4 +62,6 @@ __all__ = [
     "draw_bbox_on_image",
     "compute_iou",
     "compute_dice",
+    "load_ground_truth",
+    "resolve_class_id",
 ]

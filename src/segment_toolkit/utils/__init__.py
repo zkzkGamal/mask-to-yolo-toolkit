@@ -15,6 +15,7 @@ from .helpers import (
 )
 from .visualization import draw_bbox_on_image
 from .metrics import compute_iou, compute_dice
+from .ground_truth import load_ground_truth, resolve_class_id
 
 __all__ = [
     "logger",
@@ -30,4 +31,6 @@ __all__ = [
     "draw_bbox_on_image",
     "compute_iou",
     "compute_dice",
+    "load_ground_truth",
+    "resolve_class_id",
 ]

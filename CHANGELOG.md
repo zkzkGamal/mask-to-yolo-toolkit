@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+- Polygon simplification via `cv2.approxPolyDP` (`MaskToPolygonConverter(..., epsilon=...)`, CLI `--epsilon` / `--simplify`).
+- Ground truth CSV/JSON class mapping for polygon batch conversion (`ground_truth` option and CLI `--ground-truth`).
+- Shared `load_ground_truth` and `resolve_class_id` utilities in `utils/ground_truth.py`.
+
+---
+
 ## [2.0.0] - 2026-12-20
 
 ### Added
