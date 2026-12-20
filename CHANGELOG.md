@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.2] - 2026-12-20
+
+### Fixed
+- `split` writes an absolute `path:` line to `data.yaml`. Before, `yolo ... train data=dataset/data.yaml` (a relative path) failed with "images not found", because Ultralytics looks for relative dataset roots under its own `datasets_dir`.
+- The demo GIF now uses a melanoma image (`ISIC_0024310`, MEL, class 4); the old one labeled an NV lesion as class 4.
+
+### Added
+- `split --names "a,b"` and `split --ground-truth GroundTruth.csv` write real class names to `data.yaml` (`class_names` / `ground_truth` in the Python API). `--names` wins over `--ground-truth`.
+- `load_class_names` returns a ground truth file's class names in class ID order.
+- `scripts/make_demo_gif.py` rebuilds `assets/demo.gif`.
+- Tests for `split` and `data.yaml` (`tests/test_split.py`).
+
+### Changed
+- `split_dataset` lives in one shared utility (`utils/dataset.py`) used by both converters.
+- `split` stops with a clear error if a label uses a class ID the names don't cover, before copying anything.
+- `split` no longer guesses ISIC names for any 7-class dataset; use `--ground-truth` or `--names`. Without them, names are `class_0`, `class_1`, ...
+
+---
+
 ## [2.1.1] - 2026-12-20
 
 ### Added

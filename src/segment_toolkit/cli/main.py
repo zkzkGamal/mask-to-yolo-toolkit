@@ -355,10 +355,17 @@ def split(
     output: str = typer.Option(..., help="Root directory for split dataset outputs."),
     ratio: float = typer.Option(0.8, help="Split ratio for training partition."),
     seed: int = typer.Option(42, help="Seed value for reproduction."),
+    names: Optional[str] = typer.Option(
+        None, help="Comma-separated class names for data.yaml, in class ID order (e.g. 'cat,dog'). Wins over --ground-truth."
+    ),
+    ground_truth: Optional[str] = typer.Option(
+        None, help="Path to GroundTruth.csv/json file; its class columns become the data.yaml names."
+    ),
 ):
     """
-    Randomly split a dataset of images and labels into train/test subfolders.
+    Randomly split a dataset of images and labels into train/test subfolders and write data.yaml.
     """
+    class_names = [n.strip() for n in names.split(",") if n.strip()] if names is not None else None
     converter = MaskToYoloConverter()
     converter.split_dataset(
         images_dir=images,
@@ -366,6 +373,8 @@ def split(
         output_dataset_dir=output,
         split_ratio=ratio,
         seed=seed,
+        class_names=class_names,
+        ground_truth=ground_truth,
     )
 
 @app.command("visualize")

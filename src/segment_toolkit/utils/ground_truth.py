@@ -2,7 +2,7 @@
 This module provides utilities to parse CSV/JSON ground truth metadata and map image identifiers to diagnostic class IDs.
 """
 import json
-from typing import Dict
+from typing import Dict, List, Optional
 import pandas as pd
 from .logger import logger
 
@@ -15,6 +15,16 @@ ISIC_CLASS_MAPPING = {
     "NV": 5,
     "VASC": 6,
 }
+
+def _columns_to_class_ids(columns: List[str]) -> Dict[str, int]:
+    """
+    Maps CSV class columns to class IDs: ISIC names keep their ISIC IDs,
+    other columns are numbered in the order they appear.
+    """
+    col_to_class = {}
+    for col in columns:
+        col_to_class[col] = ISIC_CLASS_MAPPING.get(col, len(col_to_class))
+    return col_to_class
 
 def load_ground_truth(file_path: str) -> Dict[str, int]:
     """
@@ -77,13 +87,7 @@ def load_ground_truth(file_path: str) -> Dict[str, int]:
         df = pd.read_csv(file_path)
         id_col = df.columns[0]
         class_cols = list(df.columns[1:])
-
-        col_to_class = {}
-        for col in class_cols:
-            if col in isic_mapping:
-                col_to_class[col] = isic_mapping[col]
-            else:
-                col_to_class[col] = len(col_to_class)
+        col_to_class = _columns_to_class_ids(class_cols)
 
         for _, row in df.iterrows():
             img_id = str(row[id_col]).strip()
@@ -92,6 +96,37 @@ def load_ground_truth(file_path: str) -> Dict[str, int]:
                     class_lookup[img_id] = col_to_class[col]
                     break
     return class_lookup
+
+def load_class_names(file_path: str) -> Optional[List[str]]:
+    """
+    Returns the class names of a CSV/JSON ground truth file, ordered by class ID,
+    using the same class IDs as load_ground_truth. Returns None if the file names no classes.
+    """
+    id_to_name = {}
+    if file_path.endswith(".json"):
+        with open(file_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        entries = data.values() if isinstance(data, dict) else data if isinstance(data, list) else []
+        labels = set()
+        for entry in entries:
+            if isinstance(entry, dict):
+                labels.update(str(k) for k in entry.keys())
+                labels.update(v for v in entry.values() if isinstance(v, str))
+            else:
+                labels.add(str(entry))
+        # load_ground_truth maps JSON classes only through the ISIC names.
+        if any(label in ISIC_CLASS_MAPPING for label in labels):
+            id_to_name = {v: k for k, v in ISIC_CLASS_MAPPING.items()}
+    else:
+        columns = list(pd.read_csv(file_path, nrows=0).columns[1:])
+        if any(col in ISIC_CLASS_MAPPING for col in columns):
+            id_to_name = {v: k for k, v in ISIC_CLASS_MAPPING.items()}
+        for col, class_id in _columns_to_class_ids(columns).items():
+            id_to_name.setdefault(class_id, col)
+
+    if not id_to_name:
+        return None
+    return [id_to_name.get(i, f"class_{i}") for i in range(max(id_to_name) + 1)]
 
 def resolve_class_id(
     base_name: str, class_lookup: Dict[str, int], default_class_id: int = 0

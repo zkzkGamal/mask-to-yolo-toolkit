@@ -172,7 +172,17 @@ segment-toolkit split \
   --images images/ \
   --labels labels/ \
   --output dataset/ \
-  --ratio 0.8
+  --ratio 0.8 \
+  --ground-truth GroundTruth.csv
+```
+*Options:*
+- `--ground-truth PATH`: CSV/JSON ground truth metadata; its class columns become the `data.yaml` names (ISIC columns give `AKIEC, BCC, BKL, DF, MEL, NV, VASC`).
+- `--names "cat,dog"`: class names in class ID order. Wins over `--ground-truth`.
+- Without either, names are `class_0`, `class_1`, ... If a label uses a class ID the names don't cover, `split` stops with an error before writing anything.
+
+`data.yaml` includes an absolute `path:` to the dataset, so Ultralytics finds the images whatever folder you train from:
+```bash
+yolo segment train data=dataset/data.yaml model=yolo11n-seg.pt epochs=50 imgsz=640
 ```
 
 ---

@@ -4,8 +4,6 @@ It supports standard axis-aligned bounding boxes, minimum-area rotated OBB bound
 dynamic class mapping using ground truth metadata, and dataset splitting.
 """
 import os
-import random
-import shutil
 from typing import Tuple, Optional, Dict, List
 from .base_converter import BaseConverter
 from ..utils.io import safe_read_image
@@ -18,6 +16,7 @@ from ..utils.helpers import (
     ensure_dir,
 )
 from ..utils.ground_truth import load_ground_truth, resolve_class_id
+from ..utils.dataset import split_dataset
 from ..transforms.geometric import Resize
 from ..utils.logger import logger
 
@@ -172,72 +171,13 @@ class MaskToYoloConverter(BaseConverter):
         output_dataset_dir: str,
         split_ratio: float = 0.8,
         seed: int = 42,
+        class_names: Optional[List[str]] = None,
+        ground_truth: Optional[str] = None,
     ) -> Dict[str, int]:
-        try:
-            random.seed(seed)
-
-            if not os.path.exists(images_dir):
-                raise FileNotFoundError(f"Images directory not found: {images_dir}")
-            if not os.path.exists(labels_dir):
-                raise FileNotFoundError(f"Labels directory not found: {labels_dir}")
-
-            valid_pairs = []
-            image_files = os.listdir(images_dir)
-            for img_file in image_files:
-                base_name, _ = os.path.splitext(img_file)
-                label_file = f"{base_name}.txt"
-                if os.path.exists(os.path.join(labels_dir, label_file)):
-                    valid_pairs.append((img_file, label_file))
-                else:
-                    logger.warning(f"Skipping split for {img_file}: label file {label_file} not found.")
-
-            if not valid_pairs:
-                raise ValueError("No matching image and label file pairs found to split.")
-
-            random.shuffle(valid_pairs)
-            split_idx = int(len(valid_pairs) * split_ratio)
-            train_pairs = valid_pairs[:split_idx]
-            test_pairs = valid_pairs[split_idx:]
-
-            for split in ["train", "test"]:
-                ensure_dir(os.path.join(output_dataset_dir, split, "images"))
-                ensure_dir(os.path.join(output_dataset_dir, split, "labels"))
-
-            def copy_pairs(pairs: List[Tuple[str, str]], split: str):
-                for img, lbl in pairs:
-                    shutil.copy2(os.path.join(images_dir, img), os.path.join(output_dataset_dir, split, "images", img))
-                    shutil.copy2(os.path.join(labels_dir, lbl), os.path.join(output_dataset_dir, split, "labels", lbl))
-
-            copy_pairs(train_pairs, "train")
-            copy_pairs(test_pairs, "test")
-
-            unique_classes = set()
-            for _, lbl in valid_pairs:
-                try:
-                    with open(os.path.join(labels_dir, lbl), "r", encoding="utf-8") as f:
-                        for line in f:
-                            parts = line.strip().split()
-                            if parts:
-                                unique_classes.add(int(parts[0]))
-                except Exception:
-                    pass
-
-            num_classes = max(unique_classes) + 1 if unique_classes else 1
-            class_names = [f"class_{i}" for i in range(num_classes)]
-            if num_classes == 7:
-                class_names = ["AKIEC", "BCC", "BKL", "DF", "MEL", "NV", "VASC"]
-
-            yaml_path = os.path.join(output_dataset_dir, "data.yaml")
-            with open(yaml_path, "w", encoding="utf-8") as yaml_file:
-                yaml_file.write(f"train: ./train/images\n")
-                yaml_file.write(f"val: ./test/images\n")
-                yaml_file.write(f"test: ./test/images\n\n")
-                yaml_file.write(f"nc: {num_classes}\n")
-                yaml_file.write(f"names: {class_names}\n")
-
-            logger.info(f"Splitting done. Train: {len(train_pairs)}, Test: {len(test_pairs)}.")
-            return {"train": len(train_pairs), "test": len(test_pairs)}
-
-        except Exception as e:
-            logger.error(f"Error splitting dataset: {str(e)}")
-            raise
+        """
+        Splits image/label pairs into train/test folders and writes data.yaml.
+        See segment_toolkit.utils.dataset.split_dataset.
+        """
+        return split_dataset(
+            images_dir, labels_dir, output_dataset_dir, split_ratio, seed, class_names, ground_truth
+        )
