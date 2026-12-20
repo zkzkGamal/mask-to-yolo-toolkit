@@ -1,6 +1,7 @@
 """
 This module provides the MaskToYoloConverter class, which converts binary segmentation masks to YOLO bounding box coordinates.
-It supports standard axis-aligned bounding boxes, minimum-area rotated bounding boxes, dynamic class mapping using ground truth metadata, and dataset splitting.
+It supports standard axis-aligned bounding boxes, minimum-area rotated OBB bounding boxes, multi-object masks,
+dynamic class mapping using ground truth metadata, and dataset splitting.
 """
 import os
 import random
@@ -11,9 +12,11 @@ from typing import Tuple, Optional, Dict, List
 from .base_converter import BaseConverter
 from ..utils.io import safe_read_image
 from ..utils.helpers import (
-    get_largest_contour,
+    get_contours,
     calculate_bbox,
+    calculate_obb_corners,
     normalize_coordinates,
+    normalize_polygon_points,
     ensure_dir,
 )
 from ..transforms.geometric import Resize
@@ -44,28 +47,39 @@ class MaskToYoloConverter(BaseConverter):
             # Preprocess image and mask to the target size
             resized_image, resized_mask = self.resize_transform(image, mask)
 
-            # Get contour from the resized mask
-            contour = get_largest_contour(resized_mask)
-            if contour is None:
+            # Get all contours from the resized mask (one YOLO object per contour)
+            contours = get_contours(resized_mask)
+            if not contours:
                 logger.warning(f"No contour/objects found in mask: {mask_path}")
                 return False
-
-            # Calculate bbox on resized coordinates
-            x_center, y_center, w, h = calculate_bbox(contour, bbox_type=self.bbox_type)
-
-            # Normalize coordinates using the target dimensions
-            x_norm, y_norm, w_norm, h_norm = normalize_coordinates(
-                x_center, y_center, w, h, self.target_size[0], self.target_size[1]
-            )
 
             # Ensure output directory exists
             ensure_dir(os.path.dirname(os.path.abspath(output_txt_path)))
 
             # Write to YOLO label format
             with open(output_txt_path, "w", encoding="utf-8") as f:
-                f.write(f"{class_id} {x_norm:.6f} {y_norm:.6f} {w_norm:.6f} {h_norm:.6f}\n")
+                for contour in contours:
+                    if self.bbox_type == "rotated":
+                        # YOLO OBB format: class_id + 4 normalized corner points (8 coordinates)
+                        corners = calculate_obb_corners(contour)
+                        normalized_corners = normalize_polygon_points(
+                            corners, self.target_size[0], self.target_size[1]
+                        )
+                        coords = " ".join(f"{x:.6f} {y:.6f}" for x, y in normalized_corners)
+                        f.write(f"{class_id} {coords}\n")
+                    else:
+                        # Calculate bbox on resized coordinates
+                        x_center, y_center, w, h = calculate_bbox(contour, bbox_type=self.bbox_type)
 
-            logger.info(f"Successfully generated label: {output_txt_path}")
+                        # Normalize coordinates using the target dimensions
+                        x_norm, y_norm, w_norm, h_norm = normalize_coordinates(
+                            x_center, y_center, w, h, self.target_size[0], self.target_size[1]
+                        )
+                        f.write(f"{class_id} {x_norm:.6f} {y_norm:.6f} {w_norm:.6f} {h_norm:.6f}\n")
+
+            logger.info(
+                f"Successfully generated label: {output_txt_path} ({len(contours)} object(s))"
+            )
             return True
 
         except Exception as e:

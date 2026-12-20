@@ -65,7 +65,7 @@ segment-toolkit mask-to-yolo \
   --ground-truth GroundTruth.csv
 ```
 *Options:*
-- `--rotated`: Use rotated minimum area rectangles (`cv2.minAreaRect`) instead of standard axis-aligned boxes.
+- `--rotated`: Use rotated minimum area rectangles (`cv2.minAreaRect`) written as YOLO-OBB 8-point corner coordinates instead of standard axis-aligned boxes. Masks with multiple objects produce one label line per object.
 - `--resize WIDTH HEIGHT`: Set target size for resizing (default: 640 640).
 
 #### Convert YOLO Bounding Boxes to Masks

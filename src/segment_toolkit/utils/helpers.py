@@ -2,7 +2,7 @@
 This module provides helper utilities for geometric computations, contour detection, bounding box calculations, and coordinate normalization/denormalization.
 """
 import os
-from typing import Tuple, Optional
+from typing import Tuple, Optional, Dict, List
 import cv2
 import numpy as np
 
@@ -12,9 +12,9 @@ def ensure_dir(path: str):
     """
     os.makedirs(os.path.abspath(path), exist_ok=True)
 
-def get_largest_contour(mask: np.ndarray) -> Optional[np.ndarray]:
+def get_contours(mask: np.ndarray) -> List[np.ndarray]:
     """
-    Finds the contours of the binary mask and returns the largest one by area.
+    Finds the external contours of the binary mask, ordered from largest to smallest area.
     """
     try:
         # Ensure mask is grayscale / single channel
@@ -25,13 +25,18 @@ def get_largest_contour(mask: np.ndarray) -> Optional[np.ndarray]:
         _, binary = cv2.threshold(mask, 127, 255, cv2.THRESH_BINARY)
 
         contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        if not contours:
-            return None
-
-        # Return the contour with maximum area
-        return max(contours, key=cv2.contourArea)
+        return sorted(contours, key=cv2.contourArea, reverse=True)
     except Exception as e:
-        raise RuntimeError(f"Error extracting contour from mask: {str(e)}") from e
+        raise RuntimeError(f"Error extracting contours from mask: {str(e)}") from e
+
+def get_largest_contour(mask: np.ndarray) -> Optional[np.ndarray]:
+    """
+    Finds the contours of the binary mask and returns the largest one by area.
+    """
+    contours = get_contours(mask)
+    if not contours:
+        return None
+    return contours[0]
 
 def calculate_bbox(contour: np.ndarray, bbox_type: str = "standard") -> Tuple[float, float, float, float]:
     """
@@ -49,6 +54,30 @@ def calculate_bbox(contour: np.ndarray, bbox_type: str = "standard") -> Tuple[fl
             return float(x_center), float(y_center), float(w), float(h)
     except Exception as e:
         raise RuntimeError(f"Error calculating bounding box: {str(e)}") from e
+
+def calculate_obb_corners(contour: np.ndarray) -> List[Tuple[float, float]]:
+    """
+    Calculates the four corner points of the minimum-area rotated bounding box (YOLO OBB format).
+    """
+    try:
+        rect = cv2.minAreaRect(contour)
+        corners = cv2.boxPoints(rect)
+        return [(float(x), float(y)) for x, y in corners]
+    except Exception as e:
+        raise RuntimeError(f"Error calculating OBB corners: {str(e)}") from e
+
+def normalize_polygon_points(
+    points: List[Tuple[float, float]], img_width: int, img_height: int
+) -> List[Tuple[float, float]]:
+    """
+    Normalizes pixel-space polygon points to [0, 1] relative to image dimensions, clamping each coordinate.
+    """
+    normalized_points = []
+    for x, y in points:
+        x_norm = max(0.0, min(1.0, x / img_width))
+        y_norm = max(0.0, min(1.0, y / img_height))
+        normalized_points.append((x_norm, y_norm))
+    return normalized_points
 
 def normalize_coordinates(
     x: float, y: float, w: float, h: float, img_width: int, img_height: int

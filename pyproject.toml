@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "segment_toolkit"
-version = "1.2.0"
+version = "2.0.0"
 description = "A Python toolkit to convert between binary segmentation masks and YOLO labels"
 readme = "README.md"
 authors = [

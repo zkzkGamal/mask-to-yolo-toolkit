@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.0] - 2026-12-20
+
+### Added
+- Multi-object mask-to-YOLO bounding box conversion: one label line per external contour (ordered largest to smallest).
+- Real YOLO-OBB output for `--rotated` mode (`<class_id> x1 y1 x2 y2 x3 y3 x4 y4` normalized corners).
+- `get_contours`, `calculate_obb_corners`, and `normalize_polygon_points` helpers.
+- `YoloToMaskConverter` support for reading and visualizing OBB/polygon label lines.
+
+### Fixed
+- Added missing `typer[all]` dependency to `requirements.txt`.
+- Removed import-time auto `pip install` side effect from `segment_toolkit/__init__.py`.
+
+---
+
 ## [1.2.0] - 2026-06-11
 
 ### Added

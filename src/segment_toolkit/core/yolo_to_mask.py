@@ -40,25 +40,36 @@ class YoloToMaskConverter(BaseConverter):
                     if not line:
                         continue
                     parts = line.split()
-                    if len(parts) != 5:
-                        logger.warning(f"Malformed label line in {label_path}: '{line}'")
-                        continue
 
-                    # Parse values
-                    class_id = int(parts[0])
-                    x_norm, y_norm, w_norm, h_norm = map(float, parts[1:])
+                    if len(parts) == 5:
+                        # Parse standard YOLO bounding box
+                        class_id = int(parts[0])
+                        x_norm, y_norm, w_norm, h_norm = map(float, parts[1:])
 
-                    # Denormalize coordinates to top-left and bottom-right corners
-                    x1, y1, x2, y2 = denormalize_coordinates(
-                        x_norm, y_norm, w_norm, h_norm, img_w, img_h
-                    )
+                        # Denormalize coordinates to top-left and bottom-right corners
+                        x1, y1, x2, y2 = denormalize_coordinates(
+                            x_norm, y_norm, w_norm, h_norm, img_w, img_h
+                        )
 
-                    # Draw solid rectangle on mask canvas
-                    if x1 < x2 and y1 < y2:
-                        cv2.rectangle(mask, (x1, y1), (x2, y2), 255, thickness=-1)
-                        has_drawn = True
+                        # Draw solid rectangle on mask canvas
+                        if x1 < x2 and y1 < y2:
+                            cv2.rectangle(mask, (x1, y1), (x2, y2), 255, thickness=-1)
+                            has_drawn = True
+                        else:
+                            logger.warning(f"Invalid bounding box in {label_path}: ({x1}, {y1}) to ({x2}, {y2})")
+                    elif len(parts) >= 7 and (len(parts) - 1) % 2 == 0:
+                        # Parse YOLO OBB / polygon format (class_id + normalized points)
+                        class_id = int(parts[0])
+                        coords = list(map(float, parts[1:]))
+                        pts = np.array([
+                            [int(coords[i] * img_w), int(coords[i + 1] * img_h)]
+                            for i in range(0, len(coords), 2)
+                        ], dtype=np.int32)
+                        if len(pts) >= 3:
+                            cv2.fillPoly(mask, [pts], 255)
+                            has_drawn = True
                     else:
-                        logger.warning(f"Invalid bounding box in {label_path}: ({x1}, {y1}) to ({x2}, {y2})")
+                        logger.warning(f"Malformed label line in {label_path}: '{line}'")
 
             # Save mask file
             ensure_dir(os.path.dirname(os.path.abspath(output_mask_path)))
@@ -115,29 +126,49 @@ class YoloToMaskConverter(BaseConverter):
                     if not line:
                         continue
                     parts = line.split()
-                    if len(parts) != 5:
-                        continue
 
-                    class_id = int(parts[0])
-                    x_norm, y_norm, w_norm, h_norm = map(float, parts[1:])
+                    if len(parts) == 5:
+                        class_id = int(parts[0])
+                        x_norm, y_norm, w_norm, h_norm = map(float, parts[1:])
 
-                    # Convert coordinates
-                    x1, y1, x2, y2 = denormalize_coordinates(
-                        x_norm, y_norm, w_norm, h_norm, img_w, img_h
-                    )
+                        # Convert coordinates
+                        x1, y1, x2, y2 = denormalize_coordinates(
+                            x_norm, y_norm, w_norm, h_norm, img_w, img_h
+                        )
 
-                    # Draw bounding box
-                    cv2.rectangle(resized_image, (x1, y1), (x2, y2), (0, 255, 255), 2)
-                    label_text = f"Class {class_id}"
-                    cv2.putText(
-                        resized_image,
-                        label_text,
-                        (x1, max(y1 - 10, 15)),
-                        cv2.FONT_HERSHEY_SIMPLEX,
-                        0.5,
-                        (0, 255, 255),
-                        1,
-                    )
+                        # Draw bounding box
+                        cv2.rectangle(resized_image, (x1, y1), (x2, y2), (0, 255, 255), 2)
+                        label_text = f"Class {class_id}"
+                        cv2.putText(
+                            resized_image,
+                            label_text,
+                            (x1, max(y1 - 10, 15)),
+                            cv2.FONT_HERSHEY_SIMPLEX,
+                            0.5,
+                            (0, 255, 255),
+                            1,
+                        )
+                    elif len(parts) >= 7 and (len(parts) - 1) % 2 == 0:
+                        # Draw YOLO OBB / polygon outline
+                        class_id = int(parts[0])
+                        coords = list(map(float, parts[1:]))
+                        pts = np.array([
+                            [int(coords[i] * img_w), int(coords[i + 1] * img_h)]
+                            for i in range(0, len(coords), 2)
+                        ], dtype=np.int32)
+                        if len(pts) >= 3:
+                            cv2.polylines(resized_image, [pts], isClosed=True, color=(0, 255, 255), thickness=2)
+                            top_pt = pts[np.argmin(pts[:, 1])]
+                            tx, ty = int(top_pt[0]), int(top_pt[1])
+                            cv2.putText(
+                                resized_image,
+                                f"Class {class_id}",
+                                (tx, max(ty - 10, 15)),
+                                cv2.FONT_HERSHEY_SIMPLEX,
+                                0.5,
+                                (0, 255, 255),
+                                1,
+                            )
 
             ensure_dir(os.path.dirname(os.path.abspath(output_image_path)))
             cv2.imwrite(output_image_path, resized_image)
