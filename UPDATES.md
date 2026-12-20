@@ -1,6 +1,6 @@
 # Segment Toolkit — Update Checklist
 
-A tracked list of updates for **segment-toolkit** (current version: `2.1.1`).
+A tracked list of updates for **segment-toolkit** (current version: `2.1.2`).
 Items are ordered by impact for new users and package adoption.
 
 ## Already shipped
@@ -46,8 +46,9 @@ Items are ordered by impact for new users and package adoption.
   - Added `ground_truth` option to `MaskToPolygonConverter.convert_dataset` and CLI `mask-to-polygon` (`--ground-truth`).
   - `MaskToYoloConverter` now delegates to the same shared ground truth utilities.
   - Added CSV and JSON batch polygon mapping tests.
-- [ ] **7. Deduplicate `split_dataset`**
-  - Move the duplicated split logic into a shared utility used by both converters.
+- [x] **7. Deduplicate `split_dataset`**
+  - Moved the duplicated split logic into `utils/dataset.py`; both converters and the CLI use it.
+  - `data.yaml` gets an absolute `path:` and real class names from `--names` or `--ground-truth` (v2.1.2).
 - [ ] **8. More annotation formats**
   - Add import/export for COCO JSON, Pascal VOC XML, and LabelMe JSON.
 - [ ] **9. Expand test coverage**
