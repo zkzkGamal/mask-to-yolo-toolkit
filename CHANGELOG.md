@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+- `notebooks/train_ham10000_yolo.ipynb`: trains a YOLO11 segmentation model on HAM10000 (images, masks, 7-class labels) on Colab or Kaggle, using segment-toolkit for the conversion and split. README section with an "Open in Colab" badge.
+
+---
+
 ## [2.1.2] - 2026-12-20
 
 ### Fixed
