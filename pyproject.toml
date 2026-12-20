@@ -4,14 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "segment_toolkit"
-version = "2.1.0"
-description = "A Python toolkit to convert between binary segmentation masks and YOLO labels"
+version = "2.1.1"
+description = "Convert segmentation masks to YOLO labels (bounding boxes, OBB, polygons) and back"
 readme = "README.md"
+keywords = ["yolo", "yolov8", "yolo11", "segmentation", "mask", "polygon", "obb", "ultralytics", "dataset"]
 authors = [
     { name = "Zakria Gamal", email = "zekogml11@gmail.com" }
 ]
 classifiers = [
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Topic :: Scientific/Engineering :: Image Processing",

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.1] - 2026-12-20
+
+### Added
+- Demo GIF (`assets/demo.gif`) at the top of the README: one ISIC mask turned into a YOLO box, a YOLO-OBB box and a YOLO polygon by the toolkit itself.
+- README badges: PyPI version, downloads, CI tests, Python versions, license.
+- PyPI `keywords` and Python 3.9–3.12 classifiers in `pyproject.toml`.
+
+### Fixed
+- README images and the LICENSE link now use full URLs, so they also show on the PyPI page.
+- Added the missing `assets/mock_reconstructed_mask.png` used by the README.
+
+### Changed
+- Clearer one-line package description.
+
+---
+
 ## [2.1.0] - 2026-12-20
 
 ### Added
