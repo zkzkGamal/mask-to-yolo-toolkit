@@ -3,6 +3,7 @@ This module draws a contact sheet of a YOLO dataset: one picture with a sample o
 that training will really use, read from the label files.
 """
 import colorsys
+import logging
 import os
 import random
 from dataclasses import dataclass, field
@@ -13,6 +14,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 from ..utils.helpers import ensure_dir, fit_size
 from .dataset_validator import ValidationReport, _check_label, _label_path, _list_images, _read_config
+
+logger = logging.getLogger(__name__)
 
 PICTURE_SIZE = 400
 GAP = 12
@@ -219,6 +222,9 @@ def preview_dataset(
     if not names or not folders:
         problem = report.errors[0].detail if report.errors else "it has no names or images"
         raise ValueError(f"Can't use {yaml_path}: {problem}. Run the validate command for details.")
+    for issue in report.issues:
+        if issue.code == "other_copy":
+            logger.warning(f"{yaml_path} uses the images of another folder, not the ones next to it: {issue.detail}")
     if split is not None and split not in folders:
         raise ValueError(f"This dataset has no {split!r} split. It has: {', '.join(folders)}.")
 

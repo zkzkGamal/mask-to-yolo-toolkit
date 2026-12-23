@@ -112,7 +112,7 @@ segment-toolkit validate yolo_dataset
 segment-toolkit validate my_dataset --names lesion
 ```
 - **Errors** make training fail or lose data: invalid label lines, damaged images, boxes mixed with polygons, a broken `data.yaml`.
-- **Warnings** are probably mistakes: missing label files, the same image in train and val, duplicate objects, classes without training images, very few validation images.
+- **Warnings** are probably mistakes: missing label files, the same image in train and val, duplicate objects, classes without training images, very few validation images, unbalanced classes, a copied dataset whose `data.yaml` still points to the original.
 
 It exits with code 1 if there are errors, so it can guard a training script or CI. `--strict` fails on warnings too, and `--json report.json` saves every finding. In Python: `validate_dataset("yolo_dataset").ok`.
 
