@@ -31,21 +31,29 @@ from ..utils.logger import logger
 app = typer.Typer(help="Segment Toolkit: Convert segmentation masks to/from YOLO format annotations.")
 
 def _load_classes_from_json(classes_path: Optional[str]):
+    """
+    Reads the --classes file. Stops the command if it is unusable: going on without it would treat a
+    colored mask as black and white, and skipping an entry would shift the class IDs after it.
+    """
     if not classes_path:
         return None
     try:
         with open(classes_path, "r", encoding="utf-8") as f:
             data = json.load(f)
+        if not isinstance(data, list) or not data:
+            raise ValueError("it must be a non-empty list")
         classes = []
         for item in data:
-            if isinstance(item, list) and len(item) == 2:
-                classes.append((tuple(item[0]), item[1]))
-            else:
-                logger.warning(f"Skipping invalid class configuration item: {item}")
+            if not (isinstance(item, list) and len(item) == 2 and isinstance(item[0], list) and len(item[0]) == 3):
+                raise ValueError(f"invalid entry {item}")
+            classes.append((tuple(item[0]), item[1]))
         return classes
-    except Exception as e:
-        logger.error(f"Failed to load classes JSON file from {classes_path}: {e}")
-        return None
+    except (OSError, ValueError) as e:
+        logger.error(
+            f"Cannot use the classes file {classes_path}: {e}. "
+            'Expected JSON like [[[255, 0, 0], "cat"], [[0, 0, 255], "dog"]].'
+        )
+        raise typer.Exit(code=1)
 
 def _log_error_and_exit(
     command_name: str,
@@ -224,6 +232,7 @@ def mask_to_polygon(
     classes: Optional[str] = typer.Option(None, help="Path to JSON file mapping classes to RGB color tuples."),
     ground_truth: Optional[str] = typer.Option(None, help="Path to GroundTruth.csv/json file."),
     epsilon: float = typer.Option(0.0, "--epsilon", "--simplify", help="Polygon simplification epsilon in pixels (0 disables simplification)."),
+    min_area: float = typer.Option(0.0, "--min-area", help="Drop objects of this many square pixels or fewer, measured after resizing (0 keeps all)."),
     resize_width: int = typer.Option(640, help="Resize target width."),
     resize_height: int = typer.Option(640, help="Resize target height."),
 ):
@@ -231,7 +240,7 @@ def mask_to_polygon(
     Convert binary/multi-class mask(s) to YOLO polygon labels.
     """
     classes_list = _load_classes_from_json(classes)
-    converter = MaskToPolygonConverter(target_size=(resize_width, resize_height), epsilon=epsilon)
+    converter = MaskToPolygonConverter(target_size=(resize_width, resize_height), epsilon=epsilon, min_area=min_area)
     
     provided = {
         "--image / --image-path": image,

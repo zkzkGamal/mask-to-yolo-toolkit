@@ -9,7 +9,7 @@ from typing import Tuple, Optional, Dict, List
 from .base_converter import BaseConverter
 from ..utils.io import safe_read_image
 from ..utils.helpers import ensure_dir
-from ..utils.ground_truth import load_ground_truth, resolve_class_id
+from ..utils.masks import check_black_and_white, check_mask_shape, convert_folder
 from ..utils.dataset import split_dataset
 from ..utils.logger import logger
 from ..transforms.geometric import Resize
@@ -20,9 +20,13 @@ class MaskToPolygonConverter(BaseConverter):
     Supports optional polygon simplification via approxPolyDP and ground truth CSV/JSON class mapping.
     """
 
-    def __init__(self, target_size: Tuple[int, int] = (640, 640), epsilon: float = 0.0):
+    def __init__(
+        self, target_size: Tuple[int, int] = (640, 640), epsilon: float = 0.0, min_area: float = 0.0
+    ):
         self.target_size = target_size
         self.epsilon = epsilon
+        # Objects of this many square pixels or fewer (at target_size) are dropped.
+        self.min_area = min_area
         self.resize_transform = Resize(target_size)
 
     def _extract_polygon(
@@ -42,6 +46,37 @@ class MaskToPolygonConverter(BaseConverter):
             polygon.append(y / height)
         return polygon
 
+    def _mask_to_polygons(self, binary: np.ndarray, mask_path: str) -> List[List[float]]:
+        """
+        Turns each object of a black-and-white mask into a normalized polygon,
+        and warns about dropped objects and filled holes.
+        """
+        height, width = binary.shape
+        contours, hierarchy = cv2.findContours(binary, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+        holes = 0 if hierarchy is None else int((hierarchy[0][:, 3] >= 0).sum())
+        if holes:
+            logger.warning(
+                f"{mask_path}: {holes} hole(s) will be filled, because a YOLO polygon is a single outline."
+            )
+
+        polygons = []
+        dropped = 0
+        contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for contour in contours:
+            polygon = None
+            if cv2.contourArea(contour) > self.min_area:
+                polygon = self._extract_polygon(contour, width, height)
+            if polygon is None:
+                dropped += 1
+            else:
+                polygons.append(polygon)
+        if dropped:
+            logger.warning(
+                f"{mask_path}: Dropped {dropped} object(s) too small for a polygon "
+                f"(min_area={self.min_area:g}, epsilon={self.epsilon:g})."
+            )
+        return polygons
+
     def convert_single(
         self,
         image_path: str,
@@ -53,7 +88,6 @@ class MaskToPolygonConverter(BaseConverter):
         try:
             # Read image to obtain shape
             image = safe_read_image(image_path)
-            orig_h, orig_w = image.shape[:2]
 
             polygons = []
 
@@ -62,8 +96,8 @@ class MaskToPolygonConverter(BaseConverter):
                 mask = cv2.imread(mask_path, cv2.IMREAD_COLOR)
                 if mask is None:
                     raise ValueError(f"Unable to read mask image: {mask_path}")
+                check_mask_shape(image, mask)
                 mask = cv2.resize(mask, self.target_size, interpolation=cv2.INTER_NEAREST)
-                H, W, _ = mask.shape
                 mask_rgb = cv2.cvtColor(mask, cv2.COLOR_BGR2RGB)
 
                 # Find unique RGB tuples efficiently
@@ -78,26 +112,17 @@ class MaskToPolygonConverter(BaseConverter):
                     lower_bound = np.array([rgb_tuple[2], rgb_tuple[1], rgb_tuple[0]], dtype=np.uint8)
                     upper_bound = np.array([rgb_tuple[2], rgb_tuple[1], rgb_tuple[0]], dtype=np.uint8)
                     mask_binary = cv2.inRange(mask, lower_bound, upper_bound)
-                    mask_contour, _ = cv2.findContours(mask_binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-                    for contour in mask_contour:
-                        if cv2.contourArea(contour) > 200:
-                            polygon = self._extract_polygon(contour, W, H)
-                            if polygon is not None:
-                                polygons.append((polygon, class_name))
+                    polygons += [(p, class_name) for p in self._mask_to_polygons(mask_binary, mask_path)]
             else:
                 # Grayscale binary mask mode
                 mask = cv2.imread(mask_path, cv2.IMREAD_GRAYSCALE)
                 if mask is None:
                     raise ValueError(f"Unable to read mask image: {mask_path}")
+                check_mask_shape(image, mask)
+                check_black_and_white(mask, mask_path)
                 mask = cv2.resize(mask, self.target_size, interpolation=cv2.INTER_NEAREST)
-                H, W = mask.shape
                 _, mask_binary = cv2.threshold(mask, 127, 255, cv2.THRESH_BINARY)
-                mask_contour, _ = cv2.findContours(mask_binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-                for contour in mask_contour:
-                    if cv2.contourArea(contour) > 200:
-                        polygon = self._extract_polygon(contour, W, H)
-                        if polygon is not None:
-                            polygons.append((polygon, class_id))
+                polygons = [(p, class_id) for p in self._mask_to_polygons(mask_binary, mask_path)]
 
             if polygons:
                 ensure_dir(os.path.dirname(os.path.abspath(output_txt_path)))
@@ -128,64 +153,12 @@ class MaskToPolygonConverter(BaseConverter):
         ground_truth: Optional[str] = None,
     ) -> int:
         try:
-            if not os.path.exists(images_dir):
-                raise FileNotFoundError(f"Images directory not found: {images_dir}")
-            if not os.path.exists(masks_dir):
-                raise FileNotFoundError(f"Masks directory not found: {masks_dir}")
+            def convert_one(image_path: str, mask_path: str, output_txt: str, class_id: int) -> bool:
+                return self.convert_single(image_path, mask_path, output_txt, class_id=class_id, classes=classes)
 
-            ensure_dir(output_labels_dir)
-
-            class_lookup = {}
-            if ground_truth:
-                class_lookup = load_ground_truth(ground_truth)
-
-            success_count = 0
-            image_files = [
-                f
-                for f in os.listdir(images_dir)
-                if os.path.isfile(os.path.join(images_dir, f))
-                and f.lower().endswith((".jpg", ".jpeg", ".png", ".bmp"))
-            ]
-
-            logger.info(f"Found {len(image_files)} images to convert to polygons.")
-
-            for img_file in image_files:
-                base_name, ext = os.path.splitext(img_file)
-
-                # Find mask
-                mask_file = None
-                for mask_ext in [".png", ".jpg", ".jpeg", "_segmentation.png", "_mask.png"]:
-                    candidate1 = os.path.join(masks_dir, f"{base_name}{mask_ext}")
-                    candidate2 = os.path.join(masks_dir, f"{base_name}_segmentation{mask_ext}")
-                    if os.path.exists(candidate1):
-                        mask_file = candidate1
-                        break
-                    elif os.path.exists(candidate2):
-                        mask_file = candidate2
-                        break
-
-                if not mask_file:
-                    for m in os.listdir(masks_dir):
-                        if m.startswith(base_name) and m.lower().endswith((".png", ".jpg", ".jpeg")):
-                            mask_file = os.path.join(masks_dir, m)
-                            break
-
-                if not mask_file:
-                    logger.warning(f"No matching mask found for image: {img_file}")
-                    continue
-
-                class_id = default_class_id
-                if ground_truth:
-                    class_id = resolve_class_id(base_name, class_lookup, default_class_id)
-
-                output_txt = os.path.join(output_labels_dir, f"{base_name}.txt")
-                if self.convert_single(
-                    os.path.join(images_dir, img_file), mask_file, output_txt, class_id=class_id, classes=classes
-                ):
-                    success_count += 1
-
-            logger.info(f"Dataset conversion completed. Generated {success_count} polygon label files.")
-            return success_count
+            return convert_folder(
+                images_dir, masks_dir, output_labels_dir, convert_one, default_class_id, ground_truth
+            )
 
         except Exception as e:
             logger.error(f"Error during polygon dataset batch conversion: {str(e)}")

@@ -4,6 +4,8 @@ It supports standard axis-aligned bounding boxes, minimum-area rotated OBB bound
 dynamic class mapping using ground truth metadata, and dataset splitting.
 """
 import os
+import cv2
+import numpy as np
 from typing import Tuple, Optional, Dict, List
 from .base_converter import BaseConverter
 from ..utils.io import safe_read_image
@@ -15,7 +17,8 @@ from ..utils.helpers import (
     normalize_polygon_points,
     ensure_dir,
 )
-from ..utils.ground_truth import load_ground_truth, resolve_class_id
+from ..utils.ground_truth import load_ground_truth
+from ..utils.masks import check_black_and_white, check_mask_shape, convert_folder
 from ..utils.dataset import split_dataset
 from ..transforms.geometric import Resize
 from ..utils.logger import logger
@@ -41,7 +44,10 @@ class MaskToYoloConverter(BaseConverter):
 
             # Read and process mask
             mask = safe_read_image(mask_path)
-            
+            check_mask_shape(image, mask)
+            check_black_and_white(cv2.cvtColor(mask, cv2.COLOR_BGR2GRAY), mask_path)
+            image_h, image_w = image.shape[:2]
+
             # Preprocess image and mask to the target size
             resized_image, resized_mask = self.resize_transform(image, mask)
 
@@ -59,10 +65,13 @@ class MaskToYoloConverter(BaseConverter):
                 for contour in contours:
                     if self.bbox_type == "rotated":
                         # YOLO OBB format: class_id + 4 normalized corner points (8 coordinates)
-                        corners = calculate_obb_corners(contour)
-                        normalized_corners = normalize_polygon_points(
-                            corners, self.target_size[0], self.target_size[1]
+                        # Fit the box in the image's own proportions: a box fitted on the resized
+                        # mask is no longer a rectangle once it is stretched back.
+                        scale = np.array(
+                            [image_w / self.target_size[0], image_h / self.target_size[1]], dtype=np.float32
                         )
+                        corners = calculate_obb_corners(contour.astype(np.float32) * scale)
+                        normalized_corners = normalize_polygon_points(corners, image_w, image_h)
                         coords = " ".join(f"{x:.6f} {y:.6f}" for x, y in normalized_corners)
                         f.write(f"{class_id} {coords}\n")
                     else:
@@ -96,69 +105,9 @@ class MaskToYoloConverter(BaseConverter):
         ground_truth: Optional[str] = None,
     ) -> int:
         try:
-            if not os.path.exists(images_dir):
-                raise FileNotFoundError(f"Images directory not found: {images_dir}")
-            if not os.path.exists(masks_dir):
-                raise FileNotFoundError(f"Masks directory not found: {masks_dir}")
-
-            ensure_dir(output_labels_dir)
-
-            class_lookup = {}
-            if ground_truth:
-                class_lookup = self._load_ground_truth(ground_truth)
-
-            success_count = 0
-            image_files = [
-                f
-                for f in os.listdir(images_dir)
-                if os.path.isfile(os.path.join(images_dir, f))
-                and f.lower().endswith((".jpg", ".jpeg", ".png", ".bmp"))
-            ]
-
-            logger.info(f"Found {len(image_files)} images to convert.")
-
-            for img_file in image_files:
-                base_name, ext = os.path.splitext(img_file)
-
-                # Find matching mask
-                mask_file = None
-                for mask_ext in [".png", ".jpg", ".jpeg", "_segmentation.png", "_mask.png"]:
-                    candidate1 = os.path.join(masks_dir, f"{base_name}{mask_ext}")
-                    candidate2 = os.path.join(masks_dir, f"{base_name}_segmentation{mask_ext}")
-                    candidate3 = os.path.join(masks_dir, f"{base_name.replace('_segmentation', '')}{mask_ext}")
-                    
-                    if os.path.exists(candidate1):
-                        mask_file = candidate1
-                        break
-                    elif os.path.exists(candidate2):
-                        mask_file = candidate2
-                        break
-                    elif os.path.exists(candidate3):
-                        mask_file = candidate3
-                        break
-
-                if not mask_file:
-                    for m in os.listdir(masks_dir):
-                        if m.startswith(base_name) and m.lower().endswith((".png", ".jpg", ".jpeg")):
-                            mask_file = os.path.join(masks_dir, m)
-                            break
-
-                if not mask_file:
-                    logger.warning(f"No matching mask found for image: {img_file}")
-                    continue
-
-                class_id = default_class_id
-                if ground_truth:
-                    class_id = resolve_class_id(base_name, class_lookup, default_class_id)
-
-                output_txt = os.path.join(output_labels_dir, f"{base_name}.txt")
-                if self.convert_single(
-                    os.path.join(images_dir, img_file), mask_file, output_txt, class_id=class_id
-                ):
-                    success_count += 1
-
-            logger.info(f"Dataset conversion completed. Generated {success_count} label files.")
-            return success_count
+            return convert_folder(
+                images_dir, masks_dir, output_labels_dir, self.convert_single, default_class_id, ground_truth
+            )
 
         except Exception as e:
             logger.error(f"Error during dataset batch conversion: {str(e)}")

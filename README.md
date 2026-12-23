@@ -80,7 +80,11 @@ segment-toolkit mask-to-yolo \
 - Standard mode writes one YOLO label line per external contour, ordered from largest to smallest (supports multi-object masks).
 - `--rotated`: Use rotated minimum area rectangles (`cv2.minAreaRect`) written as YOLO-OBB 8-point corner coordinates (`<class_id> x1 y1 x2 y2 x3 y3 x4 y4`) instead of standard axis-aligned boxes.
 - `--ground-truth PATH`: CSV/JSON ground truth metadata for automatic class ID mapping in batch mode.
-- `--resize WIDTH HEIGHT`: Set target size for resizing (default: 640 640).
+- `--resize-width WIDTH` / `--resize-height HEIGHT`: Set target size for resizing (default: 640 640).
+
+*Masks:*
+- A mask must be named like its image, or with a `_mask`, `_masks`, `_seg`, `_segmentation`, `_label`, `_labels` or `_gt` ending (`cat.jpg` and `cat_mask.png`).
+- A mask must have the same proportions as its image, and be black and white (0 and 255). Indexed masks (pixel values 1, 2, 3, ...) are not supported yet and give an error.
 
 #### Convert YOLO Bounding Boxes to Masks
 Supports standard 5-field YOLO bounding boxes as well as YOLO-OBB / polygon lines.
@@ -135,7 +139,9 @@ segment-toolkit mask-to-polygon \
 ```
 *Options:*
 - `--epsilon EPSILON` / `--simplify EPSILON`: Simplify polygon contours with `cv2.approxPolyDP` using this pixel tolerance (0 disables simplification).
-- `--ground-truth PATH`: CSV/JSON ground truth metadata for automatic class ID mapping in batch mode.
+- `--min-area AREA`: Drop objects of this many square pixels or fewer, measured after resizing (default 0 keeps all).
+- `--ground-truth PATH`: CSV/JSON ground truth metadata for automatic class ID mapping in batch mode. Images missing from it are skipped with a warning.
+- Holes in an object are filled, with a warning, because a YOLO polygon is a single outline.
 - `--classes PATH`: JSON class/color configuration for multi-class color-coded masks.
 
 #### Convert YOLO Polygons back to Masks

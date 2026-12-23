@@ -11,6 +11,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `notebooks/train_ham10000_yolo.ipynb`: trains a YOLO11 segmentation model on HAM10000 (images, masks, 7-class labels) on Colab or Kaggle, using segment-toolkit for the conversion and split. README section with an "Open in Colab" badge.
+- `mask-to-polygon --min-area` (`min_area` in the Python API) drops small objects; `--min-area 200` gives the old behavior.
+
+### Fixed
+These cases wrote wrong labels, or dropped objects, without saying so. If one affects you, convert again **into an empty folder**: images that are now skipped would otherwise keep their old label file.
+- `mask-to-yolo --rotated` wrote skewed boxes for images that are not square. Boxes are now fitted in the image's own proportions.
+- An image without a mask could get the mask of another image with a longer name (`img_1` got `img_10.png`). Masks now match by exact name, or by a known ending such as `_mask` or `_segmentation`. The same bug is fixed for ground truth classes.
+- Images missing from the ground truth file got class 0. They are now skipped with a warning; so are JSON entries whose class is unknown.
+- A ground truth CSV with a `class_id`, `class` or `label` column is read as the class itself. Before, 1 became class 0 and other values were lost.
+- An unreadable or invalid `--classes` file stops the command. Before, the mask was converted as black and white, or invalid entries were skipped, which shifted the class IDs.
+- Ground truth CSV image IDs keep leading zeros (`007`).
+- A mask whose proportions differ from its image is refused instead of stretched.
+- Indexed or dark colored masks (nothing brighter than 127) give a clear error instead of "no objects found".
+- Polygon conversion no longer drops objects of 200 square pixels or less.
+- Polygon conversion warns when it fills holes or drops objects.
+- README: the resize options are `--resize-width` and `--resize-height`.
+
+### Changed
+- Batch conversion ends with a count of the images that were not converted, and why.
 
 ---
 
