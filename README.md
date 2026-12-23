@@ -98,6 +98,22 @@ print(result.converted, result.skipped, result.failed)
 
 ---
 
+### Check a Dataset Before Training
+`validate` finds problems that Ultralytics skips over during training, such as an image dropped because of one bad label line:
+```bash
+# A YOLO dataset from any tool: its folder or its data.yaml
+segment-toolkit validate yolo_dataset
+
+# A folder of images and masks: a dry run of convert, with the same class options
+segment-toolkit validate my_dataset --names lesion
+```
+- **Errors** make training fail or lose data: invalid label lines, damaged images, boxes mixed with polygons, a broken `data.yaml`.
+- **Warnings** are probably mistakes: missing label files, the same image in train and val, duplicate objects, classes without training images.
+
+It exits with code 1 if there are errors, so it can guard a training script or CI. `--strict` fails on warnings too, and `--json report.json` saves every finding. In Python: `validate_dataset("yolo_dataset").ok`.
+
+---
+
 ### 1. Bounding Box Conversions
 
 #### Convert Masks to YOLO Bounding Boxes

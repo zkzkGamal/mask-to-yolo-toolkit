@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `validate` checks a dataset before training: a YOLO dataset from any tool, or a folder of images and masks. It reports errors (invalid labels, damaged images, mixed boxes and polygons, broken `data.yaml`) and warnings (missing labels, the same image in two splits, duplicates), with `--strict` and `--json`. In Python: `validate_dataset`.
+
+### Changed
+- New dependency: PyYAML, to read `data.yaml` files.
+
 ---
 
 ## [2.2.0] - 2026-12-23
