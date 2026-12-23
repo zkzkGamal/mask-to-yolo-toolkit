@@ -10,6 +10,10 @@
 
 ![Demo: one ISIC mask turned into a YOLO box, a YOLO-OBB box and a YOLO polygon](https://raw.githubusercontent.com/zkzkGamal/segment-toolkit/main/assets/demo.gif)
 
+**Watch it work (3 min):** masks to boxes, rotated boxes and polygons, then a YOLO model trained on the result. Short on time? Here is the [33-second version](https://www.youtube.com/shorts/6JJMUwyWbqY).
+
+<a href="https://youtu.be/P0uAtsPkEIQ"><img src="https://img.youtube.com/vi/P0uAtsPkEIQ/maxresdefault.jpg" alt="Video: segmentation masks to YOLO labels in one command" width="480"></a>
+
 A modern, robust, and premium Python package designed to bridge the gap between pixel-level binary/colored segmentation masks and YOLO labels. It provides a bidirectional pipeline for both standard **Bounding Boxes** (YOLO object detection) and **Polygon Coordinates** (YOLO instance segmentation format). 
 
 Equipped with a flexible image-mask transform pipeline, exception handling, extensive logging, a CLI, and a clean Python API.
