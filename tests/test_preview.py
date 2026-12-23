@@ -1,6 +1,7 @@
 """
 Tests for the preview command and preview_dataset.
 """
+import shutil
 from pathlib import Path
 
 import cv2
@@ -125,6 +126,14 @@ def test_problem_files_do_not_stop_the_sheet(dataset, tmp_path):
 def test_wrong_options(dataset, tmp_path, options, message):
     with pytest.raises(ValueError, match=message):
         preview_dataset(str(dataset), **{"output": str(tmp_path / "s.png"), **options})
+
+
+def test_copied_dataset_gives_a_warning(dataset, tmp_path, caplog):
+    shutil.copytree(dataset, tmp_path / "copy")
+    preview_dataset(str(dataset), str(tmp_path / "s.png"))
+    assert "another folder" not in caplog.text
+    preview_dataset(str(tmp_path / "copy"), str(tmp_path / "s.png"))
+    assert "another folder" in caplog.text
 
 
 def test_never_overwrites_a_dataset_image(dataset):

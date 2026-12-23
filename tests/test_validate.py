@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 
 from segment_toolkit import build_yolo_dataset, split_dataset, validate_dataset
 from segment_toolkit.cli.main import app
-from segment_toolkit.core.dataset_validator import ValidationReport, _check_val_size
+from segment_toolkit.core.dataset_validator import ValidationReport, _check_balance, _check_val_size
 
 BOX = "0 0.5 0.5 0.2 0.2\n"
 POLYGON = "1 0.1 0.1 0.5 0.1 0.5 0.5\n"
@@ -180,8 +180,46 @@ def test_small_validation_set_is_reported(dataset):
     (dataset / "val/labels/e.txt").unlink()
     for i in range(30):
         write_image(dataset / "train/images" / f"n{i}.png", 100 + i)
-        (dataset / "train/labels" / f"n{i}.txt").write_text(POLYGON)
+        (dataset / "train/labels" / f"n{i}.txt").write_text(POLYGON + POLYGON.replace("1 ", "0 ", 1))
     assert [i.code for i in validate_dataset(str(dataset)).issues] == ["small_val"]
+
+
+@pytest.mark.parametrize(
+    "objects, detail",
+    [
+        ({"a": 100, "b": 10}, None),
+        ({"a": 100, "b": 9, "c": 50}, "b: 9; the most common is a: 100"),
+        ({"a": 100, "b": 0}, None),  # reported as unused_class
+        ({}, None),
+        ({"x": 1000, **{f"c{i}": 7 - i for i in range(7)}}, "c6: 1, c5: 2, c4: 3, c3: 4, c2: 5 and 2 more; the most common is x: 1000"),
+    ],
+)
+def test_class_imbalance(objects, detail):
+    report = ValidationReport("d", "yolo")
+    _check_balance(objects, report)
+    assert [(i.code, i.detail) for i in report.issues] == ([("imbalance", detail)] if detail else [])
+
+
+def test_class_imbalance_is_reported(dataset):
+    lines = [f"0 0.{i} 0.1 0.9{i} 0.1 0.5 0.5\n" for i in range(1, 10)]
+    for name in "abc":
+        (dataset / f"train/labels/{name}.txt").write_text("".join(lines) + (POLYGON if name == "a" else ""))
+    assert found(validate_dataset(str(dataset))) == [("imbalance", "")]
+
+
+def test_copied_dataset_that_still_uses_the_original(dataset, tmp_path):
+    copy = tmp_path / "copy"
+    shutil.copytree(dataset, copy)
+    report = validate_dataset(str(copy))
+    assert found(report) == [("other_copy", "data.yaml")] and str(dataset) in report.issues[0].detail
+    dataset.rename(tmp_path / "gone")  # moved instead of copied
+    assert {i.code for i in validate_dataset(str(copy)).issues} == {"other_copy", "missing_folder"}
+
+
+def test_data_yaml_kept_apart_from_the_images_is_fine(dataset, tmp_path):
+    (tmp_path / "configs").mkdir()
+    shutil.move(dataset / "data.yaml", tmp_path / "configs/data.yaml")
+    assert validate_dataset(str(tmp_path / "configs/data.yaml")).issues == []
 
 
 def test_txt_image_list(dataset):

@@ -27,6 +27,7 @@ ISSUES = {
     "mixed_labels": ("error", "Boxes and polygons are mixed; training misreads or drops the polygons"),
     "bad_mask": ("error", "This image can't be converted"),
     "relative_path": ("warning", "data.yaml has no absolute 'path:', so Ultralytics may not find the images"),
+    "other_copy": ("warning", "data.yaml uses the images of another folder, not the ones next to it"),
     "missing_test": ("warning", "Test folder not found or empty; only needed to test the finished model"),
     "missing_label": ("warning", "No label file; training treats the image as empty"),
     "leak": ("warning", "The same image is in more than one split, which makes the scores look too good"),
@@ -37,6 +38,7 @@ ISSUES = {
     "duplicate_line": ("warning", "The same object is listed twice"),
     "no_area": ("warning", "Object without any area"),
     "unused_class": ("warning", "Class without objects in the training images"),
+    "imbalance": ("warning", "Far fewer training objects of some classes; the model may rarely find them"),
     "duplicate_name": ("warning", "Two classes have the same name"),
     "orphan_label": ("warning", "Label file without an image"),
     "skipped_image": ("warning", "convert would skip this image"),
@@ -46,6 +48,8 @@ ISSUES = {
 }
 # A rule of thumb: warn if val has less than this share of the images and also fewer than this many.
 SMALL_VAL_SHARE, SMALL_VAL_COUNT = 0.05, 100
+# Also a rule of thumb: warn about classes with less than this share of the most common class's objects.
+IMBALANCE_SHARE = 0.1
 # The formats Ultralytics reads.
 YOLO_IMAGE_EXTENSIONS = (
     ".bmp", ".dng", ".heic", ".jpeg", ".jpg", ".mpo", ".pfm", ".png", ".tif", ".tiff", ".webp",
@@ -146,11 +150,17 @@ def _read_config(
         detail = f"path is {root!r}" if root else "give training the full path of data.yaml, or add a path: entry"
         report.add("relative_path", detail, yaml_path)
     root = os.path.join(os.path.dirname(yaml_path), root)
-    splits = {}
+    splits, here = {}, []
     for key in ("train", "val", "test"):
         entries = data.get(key)
         if entries:
-            splits[key] = [_resolve(root, str(e)) for e in (entries if isinstance(entries, list) else [entries])]
+            entries = [str(e) for e in (entries if isinstance(entries, list) else [entries])]
+            splits[key] = [_resolve(root, entry) for entry in entries]
+            here += [path for path in (_resolve(os.path.dirname(yaml_path), entry) for entry in entries) if os.path.exists(path)]
+    # A copied or moved dataset still has the path of the original in its data.yaml.
+    used = {os.path.realpath(path) for paths in splits.values() for path in paths}
+    if here and not used & {os.path.realpath(path) for path in here}:
+        report.add("other_copy", f"path is {os.path.abspath(root)}", yaml_path)
     keypoints = data.get("kpt_shape")
     if keypoints is not None:
         valid = isinstance(keypoints, list) and len(keypoints) == 2 and all(isinstance(n, int) for n in keypoints)
@@ -306,6 +316,16 @@ def _check_val_size(report: ValidationReport) -> None:
     if 0 < val < SMALL_VAL_COUNT and val < SMALL_VAL_SHARE * (train + val):
         report.add("small_val", f"{val} for {train} training images; 10 to 20% is common")
 
+def _check_balance(objects: Dict[str, int], report: ValidationReport) -> None:
+    most = max(objects, key=lambda name: objects[name], default=None)
+    # Classes without any object have their own warning.
+    rare = [name for name, count in objects.items() if 0 < count < IMBALANCE_SHARE * objects[most]]
+    if rare:
+        rare.sort(key=lambda name: objects[name])
+        listed = ", ".join(f"{name}: {objects[name]}" for name in rare[:5])
+        more = f" and {len(rare) - 5} more" if len(rare) > 5 else ""
+        report.add("imbalance", f"{listed}{more}; the most common is {most}: {objects[most]}")
+
 # --- the two kinds of dataset ------------------------------------------------
 
 def _validate_yolo(yaml_path: str, progress: Optional[Callable[[int, int], None]]) -> ValidationReport:
@@ -382,6 +402,7 @@ def _validate_yolo(yaml_path: str, progress: Optional[Callable[[int, int], None]
         for class_id, name in enumerate(names):
             if not objects["train"][class_id]:
                 report.add("unused_class", name)
+        _check_balance({name: objects["train"][i] for i, name in enumerate(names)}, report)
     for folder in sorted({os.path.dirname(label) for label in label_users}):
         for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
             path = os.path.join(folder, name)
@@ -420,6 +441,7 @@ def _validate_masks(
     for name, count in result.objects_per_class.items():
         if not count:
             report.add("unused_class", name)
+    _check_balance(result.objects_per_class, report)
     hashes: Dict[str, List[Tuple[str, str]]] = {part: [] for part in images}
     for part, paths in images.items():
         for path in paths:
