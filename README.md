@@ -112,6 +112,21 @@ segment-toolkit validate my_dataset --names lesion
 
 It exits with code 1 if there are errors, so it can guard a training script or CI. `--strict` fails on warnings too, and `--json report.json` saves every finding. In Python: `validate_dataset("yolo_dataset").ok`.
 
+### See Your Labels in One Picture
+`preview` draws a contact sheet: random images of a YOLO dataset with their labels on top, so you can see at a glance if a conversion worked:
+```bash
+segment-toolkit preview yolo_dataset --output sheet.png
+```
+Every class and split appears if there is room. The caption under each image gives its split, its number of objects, and any missing label file or invalid line.
+
+- `--count 24`: Number of images (default 12). `--columns` sets how many fit in a row.
+- `--side-by-side`: Put the plain image next to each labeled one.
+- `--split val`: Show only one split.
+- `--only img_01,img_07`: Show these images, for example ones that `validate` reported.
+- `--seed 7`: Pick other images. The same seed always gives the same sheet.
+
+If you see tiny extra objects, such as slivers at the image edge, convert again with `--min-area`.
+
 ---
 
 ### 1. Bounding Box Conversions
