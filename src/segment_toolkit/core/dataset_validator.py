@@ -27,6 +27,7 @@ ISSUES = {
     "mixed_labels": ("error", "Boxes and polygons are mixed; training misreads or drops the polygons"),
     "bad_mask": ("error", "This image can't be converted"),
     "relative_path": ("warning", "data.yaml has no absolute 'path:', so Ultralytics may not find the images"),
+    "missing_test": ("warning", "Test folder not found or empty; only needed to test the finished model"),
     "missing_label": ("warning", "No label file; training treats the image as empty"),
     "leak": ("warning", "The same image is in more than one split, which makes the scores look too good"),
     "copy": ("warning", "Copies of the same image; a random split can put them in both train and val"),
@@ -95,19 +96,21 @@ class ValidationReport:
 
 # --- data.yaml ---------------------------------------------------------------
 
-def _read_config(yaml_path: str, report: ValidationReport) -> Tuple[List[str], Dict[str, object]]:
+def _read_config(
+    yaml_path: str, report: ValidationReport
+) -> Tuple[List[str], Dict[str, List[str]], Optional[Tuple[int, int]]]:
     """
-    Returns the class names and the train/val/test entries of data.yaml.
+    Returns the class names, the train/val/test folders and, for a keypoint (pose) dataset, its kpt_shape.
     """
     try:
         with open(yaml_path, "r", encoding="utf-8") as f:
             data = yaml.safe_load(f)
     except (yaml.YAMLError, UnicodeDecodeError) as e:
         report.add("bad_config", " ".join(str(e).split()), yaml_path)
-        return [], {}
+        return [], {}, None
     if not isinstance(data, dict):
         report.add("bad_config", "it must hold keys such as train, val and names", yaml_path)
-        return [], {}
+        return [], {}, None
 
     names, nc = data.get("names"), data.get("nc")
     if isinstance(names, dict):
@@ -137,14 +140,21 @@ def _read_config(yaml_path: str, report: ValidationReport) -> Tuple[List[str], D
 
     root = str(data.get("path") or "")
     if not os.path.isabs(root):
-        report.add("relative_path", "", yaml_path)
+        detail = f"path is {root!r}" if root else "give training the full path of data.yaml, or add a path: entry"
+        report.add("relative_path", detail, yaml_path)
     root = os.path.join(os.path.dirname(yaml_path), root)
     splits = {}
     for key in ("train", "val", "test"):
         entries = data.get(key)
         if entries:
             splits[key] = [_resolve(root, str(e)) for e in (entries if isinstance(entries, list) else [entries])]
-    return names, splits
+    keypoints = data.get("kpt_shape")
+    if keypoints is not None:
+        valid = isinstance(keypoints, list) and len(keypoints) == 2 and all(isinstance(n, int) for n in keypoints)
+        if valid and keypoints[0] > 0 and keypoints[1] in (2, 3):
+            return names, splits, (keypoints[0], keypoints[1])
+        report.add("bad_config", "kpt_shape must be [number of keypoints, 2 or 3]", yaml_path)
+    return names, splits, None
 
 def _resolve(root: str, entry: str) -> str:
     path = os.path.abspath(os.path.join(root, entry))
@@ -197,9 +207,11 @@ def _check_image(path: str) -> Tuple[Optional[str], Optional[str]]:
         return digest, "the file is damaged or not an image" if "cannot identify" in str(e) else str(e)
     return digest, None
 
-def _check_label(path: str, class_count: int, report: ValidationReport) -> Tuple[List[int], set]:
+def _check_label(
+    path: str, class_count: int, report: ValidationReport, keypoints: Optional[Tuple[int, int]] = None
+) -> Tuple[List[int], set]:
     """
-    Checks each line of a label file. Returns the class IDs and the kinds of label found ("box", "polygon").
+    Checks each line of a label file. Returns the class IDs and the kinds of label found ("box", "polygon", "pose").
     """
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -221,7 +233,14 @@ def _check_label(path: str, class_count: int, report: ValidationReport) -> Tuple
         if not all(math.isfinite(value) for value in values):
             report.add("bad_label", "it has a value that is not a number", path, number)
             continue
-        if len(values) != 5 and (len(values) < 7 or len(values) % 2 == 0):
+        if keypoints:
+            expected = 5 + keypoints[0] * keypoints[1]
+            if len(values) != expected:
+                report.add(
+                    "bad_label", f"it has {len(values)} values; kpt_shape {list(keypoints)} needs {expected}", path, number
+                )
+                continue
+        elif len(values) != 5 and (len(values) < 7 or len(values) % 2 == 0):
             report.add(
                 "bad_label", f"it has {len(values)} values; a box has 5, a polygon 7 or more (an odd number)", path, number
             )
@@ -236,9 +255,9 @@ def _check_label(path: str, class_count: int, report: ValidationReport) -> Tuple
 
         # Compare as float32, like Ultralytics, so 1.00000001 is still 1.
         numbers = np.array(values[1:], dtype=np.float32)
-        kind = "box" if len(numbers) == 4 else "polygon"
-        if kind == "box":
-            box = numbers
+        kind = "pose" if keypoints else "box" if len(numbers) == 4 else "polygon"
+        if kind != "polygon":
+            box = numbers[:4]
         else:
             points = numbers.reshape(-1, 2)
             low, high = points.min(0), points.max(0)
@@ -246,6 +265,11 @@ def _check_label(path: str, class_count: int, report: ValidationReport) -> Tuple
         if box.min() < 0 or box.max() > 1:
             report.add("bad_label", "its coordinates are not between 0 and 1", path, number)
             continue
+        if kind == "pose":
+            points = numbers[4:].reshape(-1, keypoints[1])
+            if points.min() < 0 or points[:, :2].max() > 1:
+                report.add("bad_label", "it has a keypoint outside the image", path, number)
+                continue
         if kind == "polygon" and (numbers.min() < 0 or numbers.max() > 1):
             report.add("outside_point", "", path, number)
         if min(box[2:]) == 0:
@@ -279,7 +303,7 @@ def _find_copies(images: Dict[str, List[Tuple[str, str]]], split: bool, report: 
 def _validate_yolo(yaml_path: str, progress: Optional[Callable[[int, int], None]]) -> ValidationReport:
     yaml_path = os.path.abspath(yaml_path)
     report = ValidationReport(dataset=os.path.dirname(yaml_path), kind="yolo")
-    names, splits = _read_config(yaml_path, report)
+    names, splits, keypoints = _read_config(yaml_path, report)
 
     images: Dict[str, List[str]] = {}
     for part, folders in splits.items():
@@ -287,7 +311,7 @@ def _validate_yolo(yaml_path: str, progress: Optional[Callable[[int, int], None]
         for folder in folders:
             found = _list_images(folder)
             if not found:
-                report.add("missing_folder", f"{part}: {folder}")
+                report.add("missing_test" if part == "test" else "missing_folder", f"{part}: {folder}")
             images[part] += found
         report.images[part] = len(images[part])
     if images.get("val") and images.get("val") == images.get("test"):
@@ -324,7 +348,7 @@ def _validate_yolo(yaml_path: str, progress: Optional[Callable[[int, int], None]
                 missing.append(path)
             else:
                 before = len(report.issues)
-                class_ids, kinds = _check_label(label, len(names), report)
+                class_ids, kinds = _check_label(label, len(names), report, keypoints)
                 objects[part].update(class_ids)
                 if len(kinds) > 1:
                     report.add("mixed_labels", "both in one file", label)

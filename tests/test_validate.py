@@ -132,6 +132,8 @@ def test_class_without_training_objects(dataset):
         ({"val": None}, ["bad_config"]),
         ({"val": None, "validation": "val/images"}, []),
         ({"val": "nowhere/images"}, ["missing_folder"]),
+        ({"test": "nowhere/images"}, ["missing_test"]),
+        ({"kpt_shape": [0, 3]}, ["bad_config"]),
         ({"path": None}, ["relative_path"]),
         ({"path": None, "train": "../train/images"}, ["relative_path"]),
         ({"names": ["cat", "cat"]}, ["duplicate_name"]),
@@ -141,6 +143,19 @@ def test_class_without_training_objects(dataset):
 def test_data_yaml(dataset, changes, codes):
     write_yaml(dataset, **changes)
     assert [i.code for i in validate_dataset(str(dataset)).issues] == codes
+
+
+def test_keypoint_dataset(dataset):
+    """A pose label is a box and then x, y, visibility for each point, as Roboflow exports it."""
+    write_yaml(dataset, kpt_shape=[2, 3])
+    good = "{} 0.5 0.5 0.4 0.4 0.4 0.4 2 0 0 0\n"
+    for path in dataset.glob("*/labels/*.txt"):
+        path.write_text(good.format(0) + good.format(1))
+    assert validate_dataset(str(dataset)).issues == []
+    (dataset / "train/labels/a.txt").write_text(
+        "0 0.5 0.5 0.4 0.4 0.4 0.4 2\n" + BOX + "0 0.5 0.5 0.4 0.4 1.2 0.4 2 0 0 0\n"
+    )
+    assert found(validate_dataset(str(dataset))) == [("bad_label", f"train/labels/a.txt:{n}") for n in (1, 2, 3)]
 
 
 def test_broken_yaml(dataset):

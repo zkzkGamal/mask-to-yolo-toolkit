@@ -76,6 +76,18 @@ def test_label_is_drawn_where_it_belongs(dataset, tmp_path):
     assert abs(rows.max() - 200) <= 2
 
 
+def test_keypoints_are_drawn(dataset, tmp_path):
+    out = str(tmp_path / "s.png")
+    config = yaml.safe_load((dataset / "data.yaml").read_text())
+    (dataset / "data.yaml").write_text(yaml.safe_dump({**config, "kpt_shape": [2, 3]}))
+    # One visible point outside the box, one that is not labeled.
+    (dataset / "train/labels/rare1.txt").write_text("1 0.5 0.5 0.5 0.5 0.9 0.5 2 0.1 0.5 0\n")
+    preview_dataset(str(dataset), out, only=["rare1"])
+    near = np.abs(cv2.imread(out)[..., ::-1].astype(int) - PALETTE[1]).sum(axis=2) < 40
+    columns = np.where(near[100:].any(axis=0))[0] - 12
+    assert 358 <= columns.max() <= 364 and columns.min() >= 98
+
+
 def test_side_by_side_is_wider(dataset, tmp_path):
     one, two = str(tmp_path / "1.png"), str(tmp_path / "2.jpg")
     preview_dataset(str(dataset), one, only=["rare1"])
