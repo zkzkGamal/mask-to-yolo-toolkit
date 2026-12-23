@@ -26,6 +26,7 @@ from ..core.mask_to_yolo import MaskToYoloConverter
 from ..core.yolo_to_mask import YoloToMaskConverter
 from ..core.mask_to_polygon import MaskToPolygonConverter
 from ..core.polygon_to_mask import PolygonToMaskConverter
+from ..core.dataset_builder import build_yolo_dataset
 from ..utils.logger import logger
 
 app = typer.Typer(help="Segment Toolkit: Convert segmentation masks to/from YOLO format annotations.")
@@ -87,6 +88,88 @@ def _log_error_and_exit(
             logger.error(f"  {opt:<35}: {desc}")
             
     raise typer.Exit(code=1)
+
+def _print_conversion(result, max_listed: int = 10):
+    """Prints the summary of the convert command."""
+    typer.echo(f"\nConverted   {result.converted} of {result.total} images")
+    if result.background:
+        typer.echo(f"  {len(result.background)} of them have an empty mask (kept as background images)")
+    for title, items in (("Skipped", result.skipped), ("Failed", result.failed)):
+        typer.echo(f"{title:<11} {len(items)}")
+        for path, reason in items[:max_listed]:
+            typer.echo(f"  {os.path.basename(path)}: {reason}")
+        if len(items) > max_listed:
+            typer.echo(f"  ... and {len(items) - max_listed} more")
+    typer.echo("Objects     " + ", ".join(f"{name}: {n}" for name, n in result.objects_per_class.items()))
+    typer.echo("Split       " + ", ".join(f"{part}: {n}" for part, n in result.splits.items()))
+
+    notes = []
+    missing = [name for name, n in result.objects_per_class.items() if n == 0]
+    if missing:
+        notes.append(f"no objects of class: {', '.join(missing)}")
+    if "val" not in result.splits:
+        notes.append("the dataset has no val folder, so data.yaml uses test for validation")
+    if result.masks_without_image:
+        first = os.path.basename(result.masks_without_image[0])
+        notes.append(f"{len(result.masks_without_image)} mask(s) have no image, e.g. {first}")
+    if result.holes_filled:
+        notes.append(f"holes were filled in {len(result.holes_filled)} image(s): a YOLO polygon is a single outline")
+    if result.objects_dropped:
+        notes.append(f"{result.objects_dropped} object(s) were too small and left out")
+    for note in notes:
+        typer.echo(f"Note: {note}")
+    typer.echo(f"\nDataset: {os.path.join(result.output_dir, 'data.yaml')}")
+
+@app.command("convert")
+def convert(
+    output: str = typer.Option(..., "--output", help="New folder for the YOLO dataset."),
+    input_dir: Optional[str] = typer.Option(None, "--input", help="Dataset folder with images/ and masks/, or train/, val/ and test/ folders that hold them."),
+    images: Optional[str] = typer.Option(None, "--images", help="Image folder, if it is not <input>/images."),
+    masks: Optional[str] = typer.Option(None, "--masks", help="Mask folder, if it is not <input>/masks."),
+    label_format: str = typer.Option("seg", "--format", help="Label format: seg (polygons), box or obb (rotated boxes)."),
+    names: Optional[str] = typer.Option(None, "--names", help="Class names, comma-separated. One name for black-and-white masks."),
+    indexed: bool = typer.Option(False, "--indexed", help="Pixel values are class numbers: 1 is the first name, 0 is background, 255 is ignored."),
+    classes: Optional[str] = typer.Option(None, "--classes", help="JSON file mapping colors to class names, for colored masks."),
+    ground_truth: Optional[str] = typer.Option(None, "--ground-truth", help="CSV/JSON file with one class per image."),
+    split: Optional[str] = typer.Option(None, "--split", help="Percentages for train,val or train,val,test (default 70,20,10). An existing split is kept."),
+    seed: int = typer.Option(42, "--seed", help="Seed of the random split."),
+    epsilon: float = typer.Option(1.0, "--epsilon", "--simplify", help="Polygon simplification in mask pixels (0 keeps every point)."),
+    min_area: float = typer.Option(0.0, "--min-area", help="Drop objects of this many mask pixels or fewer (0 keeps all)."),
+):
+    """
+    Turn a folder of images and masks into a training-ready YOLO dataset.
+    """
+    classes_list = _load_classes_from_json(classes)
+    try:
+        try:
+            percentages = [int(p) for p in split.split(",")] if split is not None else None
+        except ValueError:
+            raise ValueError(f"--split must be whole numbers like 70,20,10, not {split!r}.") from None
+        with typer.progressbar(length=1, label="Converting", show_pos=True) as bar:
+            def progress(done: int, total: int):
+                bar.length = total
+                bar.update(1)
+
+            result = build_yolo_dataset(
+                output,
+                input_dir=input_dir,
+                images_dir=images,
+                masks_dir=masks,
+                label_format=label_format,
+                names=[n.strip() for n in names.split(",") if n.strip()] if names is not None else None,
+                classes=classes_list,
+                ground_truth=ground_truth,
+                indexed=indexed,
+                split=percentages,
+                seed=seed,
+                epsilon=epsilon,
+                min_area=min_area,
+                progress=progress,
+            )
+    except (ValueError, OSError) as e:
+        logger.error(str(e))
+        raise typer.Exit(code=1)
+    _print_conversion(result)
 
 @app.command("mask-to-yolo")
 def mask_to_yolo(

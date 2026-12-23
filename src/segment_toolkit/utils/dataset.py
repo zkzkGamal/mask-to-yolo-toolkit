@@ -53,6 +53,21 @@ def resolve_class_names(
         )
     return list(names)
 
+def write_data_yaml(dataset_dir: str, names: List[str], val: str, test: Optional[str] = None) -> None:
+    """
+    Writes <dataset_dir>/data.yaml. val and test are the folders those splits use; train is always train/.
+    The absolute 'path:' lets Ultralytics find the images whatever folder training runs from.
+    """
+    # JSON strings are valid YAML, so paths and names with spaces or colons stay safe.
+    with open(os.path.join(dataset_dir, "data.yaml"), "w", encoding="utf-8") as yaml_file:
+        yaml_file.write(f"path: {json.dumps(os.path.abspath(dataset_dir))}\n")
+        yaml_file.write("train: ./train/images\n")
+        yaml_file.write(f"val: ./{val}/images\n")
+        if test:
+            yaml_file.write(f"test: ./{test}/images\n")
+        yaml_file.write(f"\nnc: {len(names)}\n")
+        yaml_file.write(f"names: {json.dumps(names)}\n")
+
 def split_dataset(
     images_dir: str,
     labels_dir: str,
@@ -100,15 +115,7 @@ def split_dataset(
                 shutil.copy2(os.path.join(images_dir, img), os.path.join(output_dataset_dir, split, "images", img))
                 shutil.copy2(os.path.join(labels_dir, lbl), os.path.join(output_dataset_dir, split, "labels", lbl))
 
-        # JSON strings are valid YAML, so paths and names with spaces or colons stay safe.
-        yaml_path = os.path.join(output_dataset_dir, "data.yaml")
-        with open(yaml_path, "w", encoding="utf-8") as yaml_file:
-            yaml_file.write(f"path: {json.dumps(os.path.abspath(output_dataset_dir))}\n")
-            yaml_file.write("train: ./train/images\n")
-            yaml_file.write("val: ./test/images\n")
-            yaml_file.write("test: ./test/images\n\n")
-            yaml_file.write(f"nc: {len(names)}\n")
-            yaml_file.write(f"names: {json.dumps(names)}\n")
+        write_data_yaml(output_dataset_dir, names, val="test", test="test")
 
         logger.info(f"Splitting done. Train: {len(splits['train'])}, Test: {len(splits['test'])}.")
         return {"train": len(splits["train"]), "test": len(splits["test"])}

@@ -58,6 +58,41 @@ pip install -e .
 
 The package installs a console script called `segment-toolkit`.
 
+### Convert a Whole Dataset in One Command
+`convert` finds the images and their masks, writes the labels, splits the images and writes `data.yaml`:
+```bash
+segment-toolkit convert --input my_dataset --output yolo_dataset --names lesion
+yolo segment train data=yolo_dataset/data.yaml model=yolo11n-seg.pt
+```
+`my_dataset` holds `images/` and `masks/`, or `train/`, `val/` and `test/` folders that each hold both (that split is kept). For other folder names use `--images` and `--masks`.
+
+Say what the classes are, depending on your masks:
+
+| Masks | Options |
+|---|---|
+| Black and white, one class | `--names lesion` |
+| Black and white, one class per image | `--ground-truth classes.csv` |
+| Colored, one color per class | `--classes classes.json` |
+| Indexed (pixel value 1, 2, 3 = class) | `--indexed --names "cat,dog,bird"` |
+
+*Options:*
+- `--format seg|box|obb`: Polygons (default), boxes or rotated boxes.
+- `--split 70,20,10`: Train, val and test percentages (this is the default). `--split 80,20` makes no test part.
+- `--epsilon 1.0`: Polygon simplification in mask pixels (0 keeps every point).
+- `--min-area AREA`: Drop objects of this many mask pixels or fewer.
+
+It ends with a summary of converted, skipped and failed images, and why. Images whose mask is empty are kept as background images. Unclear input stops with an error instead of a guess, and an output folder that is not empty is refused.
+
+In Python:
+```python
+from segment_toolkit import build_yolo_dataset
+
+result = build_yolo_dataset("yolo_dataset", input_dir="my_dataset", names=["lesion"])
+print(result.converted, result.skipped, result.failed)
+```
+
+---
+
 ### 1. Bounding Box Conversions
 
 #### Convert Masks to YOLO Bounding Boxes
@@ -84,7 +119,7 @@ segment-toolkit mask-to-yolo \
 
 *Masks:*
 - A mask must be named like its image, or with a `_mask`, `_masks`, `_seg`, `_segmentation`, `_label`, `_labels` or `_gt` ending (`cat.jpg` and `cat_mask.png`).
-- A mask must have the same proportions as its image, and be black and white (0 and 255). Indexed masks (pixel values 1, 2, 3, ...) are not supported yet and give an error.
+- A mask must have the same proportions as its image, and be black and white (0 and 255). Indexed masks (pixel values 1, 2, 3, ...) give an error here; use `convert --indexed`.
 
 #### Convert YOLO Bounding Boxes to Masks
 Supports standard 5-field YOLO bounding boxes as well as YOLO-OBB / polygon lines.
