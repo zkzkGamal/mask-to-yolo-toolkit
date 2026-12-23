@@ -27,7 +27,8 @@ LAYOUT_HELP = (
     "images/ and masks/. For other folder names use --images and --masks."
 )
 
-ColorClasses = List[Tuple[Tuple[int, int, int], str]]
+# (color, class name) pairs. A color named None is ignored, like the border in Pascal VOC masks.
+ColorClasses = List[Tuple[Tuple[int, int, int], Optional[str]]]
 
 class _NoClass(Exception):
     """The ground truth has no class for this image."""
@@ -146,14 +147,23 @@ def _colored_layers(path: str, image: np.ndarray, classes: ColorClasses) -> List
     check_mask_shape(image, mask)
     rgb = mask[..., ::-1].astype(np.int64)
     codes = rgb[..., 0] * 65536 + rgb[..., 1] * 256 + rgb[..., 2]
-    class_codes = [c[0] * 65536 + c[1] * 256 + c[2] for c, _ in classes]
+    def code_of(color: Tuple[int, int, int]) -> int:
+        return color[0] * 65536 + color[1] * 256 + color[2]
+
+    ignored = [code_of(color) for color, name in classes if name is None]
+    codes[np.isin(codes, ignored)] = 0
+    class_codes = [code_of(color) for color, name in classes if name is not None]
     unknown = codes[(codes != 0) & ~np.isin(codes, class_codes)]
     # A few blended pixels on the edges are normal; more means a color is missing from the classes file.
     if unknown.size > 0.01 * np.count_nonzero(codes):
         code = Counter(unknown.tolist()).most_common(1)[0][0]
         raise ValueError(
             f"color [{code // 65536}, {code // 256 % 256}, {code % 256}] is not in the classes file"
-            + (" (JPEG masks change colors; use PNG)" if path.lower().endswith((".jpg", ".jpeg")) else "")
+            + (
+                " (JPEG masks change colors; use PNG)"
+                if path.lower().endswith((".jpg", ".jpeg"))
+                else ". Add it, or give it the name null to ignore it"
+            )
         )
     return [(i, codes == code) for i, code in enumerate(class_codes) if (codes == code).any()]
 
@@ -198,7 +208,7 @@ def build_yolo_dataset(
     Turns images and masks into <output>/<split>/images, <output>/<split>/labels and <output>/data.yaml.
 
     The classes come from one of: names with one name (black-and-white masks), names with indexed=True
-    (pixel value 1 is the first name), classes (colored masks), or ground_truth (one class per image).
+    (pixel value 1 is the first name), classes (colored masks; a color named None is ignored), or ground_truth (one class per image).
     An existing train/val/test split is kept; otherwise split gives the percentages (default 70, 20, 10).
     epsilon and min_area are in mask pixels. progress is called with (done, total).
 
@@ -221,7 +231,9 @@ def build_yolo_dataset(
     if classes is not None:
         if names:
             raise ValueError("--classes already names the classes; remove --names.")
-        names = [name for _, name in classes]
+        names = [name for _, name in classes if name is not None]
+        if not names:
+            raise ValueError("The classes file has no class: every color in it is ignored.")
     elif ground_truth is not None:
         if not os.path.isfile(ground_truth):
             raise ValueError(f"Ground truth file not found: {ground_truth}")

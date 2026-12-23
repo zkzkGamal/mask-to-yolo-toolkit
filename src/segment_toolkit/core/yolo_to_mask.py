@@ -9,7 +9,7 @@ from PIL import Image
 from typing import Tuple
 from .base_converter import BaseConverter
 from ..utils.io import safe_read_image
-from ..utils.helpers import denormalize_coordinates, ensure_dir
+from ..utils.helpers import denormalize_coordinates, ensure_dir, fit_size
 from ..transforms.geometric import Resize
 from ..utils.logger import logger
 
@@ -112,9 +112,9 @@ class YoloToMaskConverter(BaseConverter):
     def visualize_label(self, image_path: str, label_path: str, output_image_path: str) -> bool:
         try:
             image = safe_read_image(image_path)
-            # Standardize image size for visualization matching target size
-            resized_image = self.resize_transform(image)
-            img_w, img_h = self.target_size
+            # Scale to target size, keeping the image's proportions
+            img_w, img_h = fit_size(image.shape[1], image.shape[0], self.target_size)
+            resized_image = Resize((img_w, img_h))(image)
 
             if not os.path.exists(label_path):
                 logger.warning(f"Label file not found for visualization: {label_path}")
@@ -182,7 +182,8 @@ class YoloToMaskConverter(BaseConverter):
     def visualize_mask(self, image_path: str, mask_path: str, output_image_path: str) -> bool:
         try:
             image = safe_read_image(image_path)
-            resized_image = self.resize_transform(image)
+            size = fit_size(image.shape[1], image.shape[0], self.target_size)
+            resized_image = Resize(size)(image)
 
             if not os.path.exists(mask_path):
                 logger.warning(f"Mask file not found for visualization: {mask_path}")
@@ -194,7 +195,7 @@ class YoloToMaskConverter(BaseConverter):
 
             resized_mask = cv2.resize(
                 mask,
-                self.target_size,
+                size,
                 interpolation=cv2.INTER_NEAREST,
             )
 
