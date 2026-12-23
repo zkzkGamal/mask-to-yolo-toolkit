@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 
 from segment_toolkit import build_yolo_dataset, split_dataset, validate_dataset
 from segment_toolkit.cli.main import app
+from segment_toolkit.core.dataset_validator import ValidationReport, _check_val_size
 
 BOX = "0 0.5 0.5 0.2 0.2\n"
 POLYGON = "1 0.1 0.1 0.5 0.1 0.5 0.5\n"
@@ -161,6 +162,26 @@ def test_keypoint_dataset(dataset):
 def test_broken_yaml(dataset):
     (dataset / "data.yaml").write_text("train: [unclosed")
     assert "bad_config" in [i.code for i in validate_dataset(str(dataset)).errors]
+
+
+@pytest.mark.parametrize(
+    "train, val, warns",
+    [(2503, 1, True), (95, 5, False), (96, 4, True), (118287, 5000, False), (5000, 99, True), (5000, 100, False),
+     (14, 4, False), (10, 0, False), (0, 5, False)],
+)
+def test_small_validation_set(train, val, warns):
+    report = ValidationReport("d", "yolo", images={"train": train, "val": val})
+    _check_val_size(report)
+    assert [i.code for i in report.issues] == ["small_val"] * warns
+
+
+def test_small_validation_set_is_reported(dataset):
+    (dataset / "val/images/e.png").unlink()
+    (dataset / "val/labels/e.txt").unlink()
+    for i in range(30):
+        write_image(dataset / "train/images" / f"n{i}.png", 100 + i)
+        (dataset / "train/labels" / f"n{i}.txt").write_text(POLYGON)
+    assert [i.code for i in validate_dataset(str(dataset)).issues] == ["small_val"]
 
 
 def test_txt_image_list(dataset):

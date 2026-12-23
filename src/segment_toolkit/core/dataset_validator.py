@@ -30,6 +30,7 @@ ISSUES = {
     "missing_test": ("warning", "Test folder not found or empty; only needed to test the finished model"),
     "missing_label": ("warning", "No label file; training treats the image as empty"),
     "leak": ("warning", "The same image is in more than one split, which makes the scores look too good"),
+    "small_val": ("warning", "Very few validation images, so the scores from training say little"),
     "copy": ("warning", "Copies of the same image; a random split can put them in both train and val"),
     "shared_label": ("warning", "Two images use the same label file"),
     "outside_point": ("warning", "Polygon point outside the image"),
@@ -43,6 +44,8 @@ ISSUES = {
     "background": ("note", "Images without objects (background images)"),
     "holes": ("note", "Images whose masks have holes; a YOLO polygon fills them"),
 }
+# A rule of thumb: warn if val has less than this share of the images and also fewer than this many.
+SMALL_VAL_SHARE, SMALL_VAL_COUNT = 0.05, 100
 # The formats Ultralytics reads.
 YOLO_IMAGE_EXTENSIONS = (
     ".bmp", ".dng", ".heic", ".jpeg", ".jpg", ".mpo", ".pfm", ".png", ".tif", ".tiff", ".webp",
@@ -298,6 +301,11 @@ def _find_copies(images: Dict[str, List[Tuple[str, str]]], split: bool, report: 
             elif part != first_part:
                 report.add("leak", f"same as {os.path.basename(first)} in {first_part}", path)
 
+def _check_val_size(report: ValidationReport) -> None:
+    train, val = report.images.get("train", 0), report.images.get("val", 0)
+    if 0 < val < SMALL_VAL_COUNT and val < SMALL_VAL_SHARE * (train + val):
+        report.add("small_val", f"{val} for {train} training images; 10 to 20% is common")
+
 # --- the two kinds of dataset ------------------------------------------------
 
 def _validate_yolo(yaml_path: str, progress: Optional[Callable[[int, int], None]]) -> ValidationReport:
@@ -314,6 +322,7 @@ def _validate_yolo(yaml_path: str, progress: Optional[Callable[[int, int], None]
                 report.add("missing_test" if part == "test" else "missing_folder", f"{part}: {folder}")
             images[part] += found
         report.images[part] = len(images[part])
+    _check_val_size(report)
     if images.get("val") and images.get("val") == images.get("test"):
         del images["test"]  # One folder used for both, as the split command writes it.
 
@@ -406,6 +415,7 @@ def _validate_masks(
     if not already_split:
         images = {"not split yet": sorted(path for paths in images.values() for path in paths)}
     report.images = {part: len(paths) for part, paths in images.items()}
+    _check_val_size(report)
     report.objects_per_class = result.objects_per_class
     for name, count in result.objects_per_class.items():
         if not count:
