@@ -29,6 +29,7 @@ dependencies = [
     "pillow",
     "pandas",
     "matplotlib",
+    "pyyaml",
     "typer[all]"
 ]
 

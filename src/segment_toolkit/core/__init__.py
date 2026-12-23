@@ -7,6 +7,7 @@ The converters exposed here are:
 - MaskToPolygonConverter: For converting segmentation masks to YOLO polygon coordinates.
 - PolygonToMaskConverter: For reconstructing masks from YOLO polygon coordinates.
 - build_yolo_dataset: For turning a folder of images and masks into a training-ready YOLO dataset.
+- validate_dataset: For checking a YOLO dataset, or a folder of images and masks, before training.
 """
 from .base_converter import BaseConverter
 from .mask_to_yolo import MaskToYoloConverter
@@ -14,6 +15,7 @@ from .yolo_to_mask import YoloToMaskConverter
 from .mask_to_polygon import MaskToPolygonConverter
 from .polygon_to_mask import PolygonToMaskConverter
 from .dataset_builder import ConversionResult, build_yolo_dataset
+from .dataset_validator import Issue, ValidationReport, validate_dataset
 
 __all__ = [
     "BaseConverter",
@@ -23,4 +25,7 @@ __all__ = [
     "PolygonToMaskConverter",
     "ConversionResult",
     "build_yolo_dataset",
+    "Issue",
+    "ValidationReport",
+    "validate_dataset",
 ]

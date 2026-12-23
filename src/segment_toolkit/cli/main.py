@@ -27,6 +27,7 @@ from ..core.yolo_to_mask import YoloToMaskConverter
 from ..core.mask_to_polygon import MaskToPolygonConverter
 from ..core.polygon_to_mask import PolygonToMaskConverter
 from ..core.dataset_builder import build_yolo_dataset
+from ..core.dataset_validator import ISSUES, validate_dataset
 from ..utils.logger import logger
 
 app = typer.Typer(help="Segment Toolkit: Convert segmentation masks to/from YOLO format annotations.")
@@ -174,6 +175,66 @@ def convert(
         logger.error(str(e))
         raise typer.Exit(code=1)
     _print_conversion(result)
+
+def _print_report(report, max_listed: int = 5):
+    """Prints the findings of the validate command, grouped by kind."""
+    typer.echo(f"\n{'YOLO dataset' if report.kind == 'yolo' else 'Images and masks'}: {report.dataset}")
+    typer.echo("Images      " + (", ".join(f"{part}: {n}" for part, n in report.images.items()) or "0"))
+    if report.objects_per_class:
+        typer.echo("Objects     " + ", ".join(f"{name}: {n}" for name, n in report.objects_per_class.items()))
+    for code, (level, title) in ISSUES.items():
+        found = [issue for issue in report.issues if issue.code == code]
+        if not found:
+            continue
+        if level == "note":  # Its detail is a count.
+            typer.echo(f"\nNOTE: {title}: {found[0].detail}")
+            continue
+        typer.echo(f"\n{level.upper()}: {title} ({len(found)})")
+        for issue in found[:max_listed]:
+            typer.echo("  " + ": ".join(text for text in (issue.location, issue.detail) if text))
+        if len(found) > max_listed:
+            typer.echo(f"  ... and {len(found) - max_listed} more (--json lists all of them)")
+    typer.echo(f"\n{len(report.errors)} error(s), {len(report.warnings)} warning(s)")
+
+@app.command("validate")
+def validate(
+    dataset: str = typer.Argument(..., help="YOLO dataset folder or data.yaml, or a folder of images and masks."),
+    strict: bool = typer.Option(False, "--strict", help="Fail on warnings too."),
+    json_path: Optional[str] = typer.Option(None, "--json", help="Also write the full report to this JSON file."),
+    label_format: str = typer.Option("seg", "--format", help="Mask folders only: the label format you will convert to."),
+    names: Optional[str] = typer.Option(None, "--names", help="Mask folders only: class names, as in convert."),
+    indexed: bool = typer.Option(False, "--indexed", help="Mask folders only: pixel values are class numbers, as in convert."),
+    classes: Optional[str] = typer.Option(None, "--classes", help="Mask folders only: JSON file mapping colors to class names."),
+    ground_truth: Optional[str] = typer.Option(None, "--ground-truth", help="Mask folders only: CSV/JSON file with one class per image."),
+):
+    """
+    Check a dataset before training. Exits with code 1 if it has errors.
+    """
+    classes_list = _load_classes_from_json(classes, keep_ignored=True)
+    try:
+        with typer.progressbar(length=1, label="Checking", show_pos=True) as bar:
+            def progress(done: int, total: int):
+                bar.length = total
+                bar.update(1)
+
+            report = validate_dataset(
+                dataset,
+                label_format=label_format,
+                names=[n.strip() for n in names.split(",") if n.strip()] if names is not None else None,
+                classes=classes_list,
+                ground_truth=ground_truth,
+                indexed=indexed,
+                progress=progress,
+            )
+        if json_path:
+            with open(json_path, "w", encoding="utf-8") as f:
+                json.dump(report.to_dict(), f, indent=2)
+    except (ValueError, OSError) as e:
+        logger.error(str(e))
+        raise typer.Exit(code=1)
+    _print_report(report)
+    if report.errors or (strict and report.warnings):
+        raise typer.Exit(code=1)
 
 @app.command("mask-to-yolo")
 def mask_to_yolo(

@@ -188,8 +188,7 @@ def _object_line(contour: np.ndarray, class_id: int, label_format: str, width: i
         numbers = [n for point in normalize_polygon_points(points, width, height) for n in point]
     return f"{class_id} " + " ".join(f"{n:.6f}" for n in numbers)
 
-def build_yolo_dataset(
-    output_dir: str,
+def prepare_dataset(
     input_dir: Optional[str] = None,
     images_dir: Optional[str] = None,
     masks_dir: Optional[str] = None,
@@ -203,17 +202,10 @@ def build_yolo_dataset(
     epsilon: float = 1.0,
     min_area: float = 0.0,
     progress: Optional[Callable[[int, int], None]] = None,
-) -> ConversionResult:
+) -> Tuple[ConversionResult, Dict[str, List[Tuple[str, str, List[str]]]]]:
     """
-    Turns images and masks into <output>/<split>/images, <output>/<split>/labels and <output>/data.yaml.
-
-    The classes come from one of: names with one name (black-and-white masks), names with indexed=True
-    (pixel value 1 is the first name), classes (colored masks; a color named None is ignored), or ground_truth (one class per image).
-    An existing train/val/test split is kept; otherwise split gives the percentages (default 70, 20, 10).
-    epsilon and min_area are in mask pixels. progress is called with (done, total).
-
-    Raises ValueError if the options or the dataset can't be used, and then writes nothing. Problems with
-    single images don't stop the run; they are listed in the result.
+    Does everything build_yolo_dataset does except writing. Returns the result and, for each split, the
+    (image path, name without extension, label lines) of its images. The validate command uses it as a dry run.
     """
     if label_format not in FORMATS:
         raise ValueError(f"Unknown format {label_format!r}. Use one of: {', '.join(FORMATS)}.")
@@ -221,9 +213,6 @@ def build_yolo_dataset(
     if None not in folders and split is not None:
         raise ValueError(f"The dataset is already split ({', '.join(folders)}), so --split can't be used.")
     percentages = _check_split(split if split is not None else (70, 20, 10))
-    if os.path.exists(output_dir) and (not os.path.isdir(output_dir) or os.listdir(output_dir)):
-        raise ValueError(f"The output folder {output_dir} is not empty. Use a new folder, so old labels can't mix in.")
-
     # Where do the classes come from?
     if sum([indexed, classes is not None, ground_truth is not None]) > 1:
         raise ValueError("Use only one of --indexed, --classes and --ground-truth.")
@@ -258,7 +247,7 @@ def build_yolo_dataset(
     if len(set(names)) != len(names):
         raise ValueError(f"Two classes have the same name: {', '.join(names)}")
 
-    result = ConversionResult(output_dir=os.path.abspath(output_dir), names=list(names))
+    result = ConversionResult(output_dir="", names=list(names))
     work = []
     for part, (part_images, part_masks) in folders.items():
         files = sorted(
@@ -348,6 +337,43 @@ def build_yolo_dataset(
     empty = [part for part, items in parts.items() if not items]
     if empty:
         raise ValueError(f"No image of {', '.join(empty)} could be converted, so no dataset was written.")
+    return result, parts
+
+def build_yolo_dataset(
+    output_dir: str,
+    input_dir: Optional[str] = None,
+    images_dir: Optional[str] = None,
+    masks_dir: Optional[str] = None,
+    label_format: str = "seg",
+    names: Optional[List[str]] = None,
+    classes: Optional[ColorClasses] = None,
+    ground_truth: Optional[str] = None,
+    indexed: bool = False,
+    split: Optional[Sequence[int]] = None,
+    seed: int = 42,
+    epsilon: float = 1.0,
+    min_area: float = 0.0,
+    progress: Optional[Callable[[int, int], None]] = None,
+) -> ConversionResult:
+    """
+    Turns images and masks into <output>/<split>/images, <output>/<split>/labels and <output>/data.yaml.
+
+    The classes come from one of: names with one name (black-and-white masks), names with indexed=True
+    (pixel value 1 is the first name), classes (colored masks; a color named None is ignored), or ground_truth (one class per image).
+    An existing train/val/test split is kept; otherwise split gives the percentages (default 70, 20, 10).
+    epsilon and min_area are in mask pixels. progress is called with (done, total).
+
+    Raises ValueError if the options or the dataset can't be used, and then writes nothing. Problems with
+    single images don't stop the run; they are listed in the result.
+    """
+    if os.path.exists(output_dir) and (not os.path.isdir(output_dir) or os.listdir(output_dir)):
+        raise ValueError(f"The output folder {output_dir} is not empty. Use a new folder, so old labels can't mix in.")
+
+    result, parts = prepare_dataset(
+        input_dir, images_dir, masks_dir, label_format, names, classes, ground_truth, indexed, split, seed,
+        epsilon, min_area, progress,
+    )
+    result.output_dir = os.path.abspath(output_dir)
 
     for part, items in parts.items():
         for folder in ("images", "labels"):
@@ -357,5 +383,5 @@ def build_yolo_dataset(
             with open(os.path.join(output_dir, part, "labels", f"{stem}.txt"), "w", encoding="utf-8") as f:
                 f.writelines(line + "\n" for line in lines)
         result.splits[part] = len(items)
-    write_data_yaml(output_dir, names, val="val" if "val" in parts else "test", test="test" if "test" in parts else None)
+    write_data_yaml(output_dir, result.names, val="val" if "val" in parts else "test", test="test" if "test" in parts else None)
     return result
