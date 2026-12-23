@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `validate` warns if there are very few validation images: under 5% of the training and validation images, and fewer than 100.
+
 ---
 
 ## [2.3.0] - 2026-12-23
