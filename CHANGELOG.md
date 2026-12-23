@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [2.1.3] - 2026-12-23
+
 ### Added
 - `notebooks/train_ham10000_yolo.ipynb`: trains a YOLO11 segmentation model on HAM10000 (images, masks, 7-class labels) on Colab or Kaggle, using segment-toolkit for the conversion and split. README section with an "Open in Colab" badge.
 - `mask-to-polygon --min-area` (`min_area` in the Python API) drops small objects; `--min-area 200` gives the old behavior.
@@ -28,6 +32,7 @@ These cases wrote wrong labels, or dropped objects, without saying so. If one af
 - README: the resize options are `--resize-width` and `--resize-height`.
 
 ### Changed
+- Links point to the repository's new name, `zkzkGamal/segment-toolkit`.
 - Batch conversion ends with a count of the images that were not converted, and why.
 
 ---
