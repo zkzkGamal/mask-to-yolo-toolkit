@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `convert` turns a folder of images and masks into a training-ready YOLO dataset in one command: labels (`--format seg`, `box` or `obb`), train/val/test split and `data.yaml`, with a summary of converted, skipped and failed images. In Python: `build_yolo_dataset`.
 - `convert --indexed` reads indexed masks, where the pixel value is the class number.
+- A color named `null` in the `--classes` file is ignored and takes no class ID, for border colors such as the one in Pascal VOC masks.
+- The GitHub release of each version is created automatically after publishing to PyPI.
+
+### Fixed
+- `visualize`, `visualize-polygon` and `visualize-mask` keep the image's proportions instead of stretching the preview to a square, which made correct rotated boxes look skewed.
 
 ---
 

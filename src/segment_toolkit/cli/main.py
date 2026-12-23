@@ -31,10 +31,11 @@ from ..utils.logger import logger
 
 app = typer.Typer(help="Segment Toolkit: Convert segmentation masks to/from YOLO format annotations.")
 
-def _load_classes_from_json(classes_path: Optional[str]):
+def _load_classes_from_json(classes_path: Optional[str], keep_ignored: bool = False):
     """
     Reads the --classes file. Stops the command if it is unusable: going on without it would treat a
     colored mask as black and white, and skipping an entry would shift the class IDs after it.
+    Colors named null are to be ignored and take no class ID; they are left out unless keep_ignored is set.
     """
     if not classes_path:
         return None
@@ -48,7 +49,10 @@ def _load_classes_from_json(classes_path: Optional[str]):
             if not (isinstance(item, list) and len(item) == 2 and isinstance(item[0], list) and len(item[0]) == 3):
                 raise ValueError(f"invalid entry {item}")
             classes.append((tuple(item[0]), item[1]))
-        return classes
+        named = [c for c in classes if c[1] is not None]
+        if not named:
+            raise ValueError("it names no class")
+        return classes if keep_ignored else named
     except (OSError, ValueError) as e:
         logger.error(
             f"Cannot use the classes file {classes_path}: {e}. "
@@ -129,7 +133,7 @@ def convert(
     label_format: str = typer.Option("seg", "--format", help="Label format: seg (polygons), box or obb (rotated boxes)."),
     names: Optional[str] = typer.Option(None, "--names", help="Class names, comma-separated. One name for black-and-white masks."),
     indexed: bool = typer.Option(False, "--indexed", help="Pixel values are class numbers: 1 is the first name, 0 is background, 255 is ignored."),
-    classes: Optional[str] = typer.Option(None, "--classes", help="JSON file mapping colors to class names, for colored masks."),
+    classes: Optional[str] = typer.Option(None, "--classes", help="JSON file mapping colors to class names, for colored masks. A color named null is ignored."),
     ground_truth: Optional[str] = typer.Option(None, "--ground-truth", help="CSV/JSON file with one class per image."),
     split: Optional[str] = typer.Option(None, "--split", help="Percentages for train,val or train,val,test (default 70,20,10). An existing split is kept."),
     seed: int = typer.Option(42, "--seed", help="Seed of the random split."),
@@ -139,7 +143,7 @@ def convert(
     """
     Turn a folder of images and masks into a training-ready YOLO dataset.
     """
-    classes_list = _load_classes_from_json(classes)
+    classes_list = _load_classes_from_json(classes, keep_ignored=True)
     try:
         try:
             percentages = [int(p) for p in split.split(",")] if split is not None else None
@@ -474,8 +478,8 @@ def visualize(
     image: str = typer.Option(..., help="Path to the source image."),
     label: str = typer.Option(..., help="Path to the YOLO label file."),
     output: str = typer.Option(..., help="Path to save output visualization image."),
-    resize_width: int = typer.Option(640, help="Resize target width."),
-    resize_height: int = typer.Option(640, help="Resize target height."),
+    resize_width: int = typer.Option(640, help="Largest preview width; the proportions are kept."),
+    resize_height: int = typer.Option(640, help="Largest preview height; the proportions are kept."),
 ):
     """
     Draw bounding boxes from a YOLO label file onto the source image.
@@ -490,8 +494,8 @@ def visualize_mask(
     image: str = typer.Option(..., help="Path to the source image."),
     mask: str = typer.Option(..., help="Path to the binary mask image."),
     output: str = typer.Option(..., help="Path to save output visualization image."),
-    resize_width: int = typer.Option(640, help="Resize target width."),
-    resize_height: int = typer.Option(640, help="Resize target height."),
+    resize_width: int = typer.Option(640, help="Largest preview width; the proportions are kept."),
+    resize_height: int = typer.Option(640, help="Largest preview height; the proportions are kept."),
 ):
     """
     Overlay a binary mask onto the source image.
@@ -507,8 +511,8 @@ def visualize_polygon(
     label: str = typer.Option(..., help="Path to the YOLO polygon label file."),
     output: str = typer.Option(..., help="Path to save output visualization image."),
     classes: Optional[str] = typer.Option(None, help="Path to JSON file mapping classes to RGB color tuples."),
-    resize_width: int = typer.Option(640, help="Resize target width."),
-    resize_height: int = typer.Option(640, help="Resize target height."),
+    resize_width: int = typer.Option(640, help="Largest preview width; the proportions are kept."),
+    resize_height: int = typer.Option(640, help="Largest preview height; the proportions are kept."),
 ):
     """
     Draw polygon segmentation overlay from a YOLO label onto the source image.

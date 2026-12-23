@@ -12,6 +12,13 @@ def ensure_dir(path: str):
     """
     os.makedirs(os.path.abspath(path), exist_ok=True)
 
+def fit_size(width: int, height: int, max_size: Tuple[int, int]) -> Tuple[int, int]:
+    """
+    Scales a width and height to fill max_size as far as possible without changing the proportions.
+    """
+    scale = min(max_size[0] / width, max_size[1] / height)
+    return max(1, round(width * scale)), max(1, round(height * scale))
+
 def get_contours(mask: np.ndarray) -> List[np.ndarray]:
     """
     Finds the external contours of the binary mask, ordered from largest to smallest area.

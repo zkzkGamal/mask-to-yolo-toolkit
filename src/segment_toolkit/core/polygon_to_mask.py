@@ -9,7 +9,7 @@ from PIL import Image
 from typing import Tuple, Optional, List
 from .base_converter import BaseConverter
 from ..utils.io import safe_read_image
-from ..utils.helpers import ensure_dir
+from ..utils.helpers import ensure_dir, fit_size
 from ..utils.logger import logger
 from ..transforms.geometric import Resize
 
@@ -141,8 +141,8 @@ class PolygonToMaskConverter(BaseConverter):
     ) -> bool:
         try:
             image = safe_read_image(image_path)
-            resized_image = self.resize_transform(image)
-            W, H = self.target_size
+            W, H = fit_size(image.shape[1], image.shape[0], self.target_size)
+            resized_image = Resize((W, H))(image)
 
             if not os.path.exists(label_path):
                 logger.warning(f"Label file not found for visualization: {label_path}")

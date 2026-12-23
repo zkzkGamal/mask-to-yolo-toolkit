@@ -252,3 +252,47 @@ def test_cli_images_and_masks_folders(tmp_path):
     source = make(tmp_path / "in", ten())
     args = ["convert", "--images", source + "/images", "--masks", source + "/masks", "--names", "x"]
     assert CliRunner().invoke(app, args + ["--output", str(tmp_path / "out")]).exit_code == 0
+
+
+# --- ignored colors ----------------------------------------------------------
+
+def bordered_mask():
+    """A blue square with a white border, as in Pascal VOC."""
+    mask = np.zeros((100, 100, 3), np.uint8)
+    mask[15:65, 15:65] = (192, 224, 224)
+    mask[20:60, 20:60] = (255, 0, 0)
+    return mask
+
+
+CLASSES_WITH_BORDER = [[[224, 224, 192], None], [[255, 0, 0], "cat"], [[0, 0, 255], "dog"]]
+
+
+def test_a_color_named_null_is_ignored_and_takes_no_class_id(tmp_path):
+    source = make(tmp_path / "in", {n: bordered_mask() for n in "abc"})
+    (tmp_path / "c.json").write_text(json.dumps(CLASSES_WITH_BORDER))
+    args = ["convert", "--input", source, "--classes", str(tmp_path / "c.json"), "--format", "box"]
+    done = CliRunner().invoke(app, args + ["--output", str(tmp_path / "out")])
+    assert done.exit_code == 0, done.output
+    assert read_labels(tmp_path / "out")["a"] == ["1 0.400000 0.400000 0.400000 0.400000"]
+    assert 'names: ["cat", "dog"]' in (tmp_path / "out/data.yaml").read_text()
+
+
+def test_an_unlisted_border_color_says_how_to_ignore_it(tmp_path):
+    source = make(tmp_path / "in", {n: bordered_mask() for n in "abc"})
+    with pytest.raises(ValueError, match=r"\[224, 224, 192\].*null"):
+        build_yolo_dataset(str(tmp_path / "out"), source, classes=[((0, 0, 255), "dog")])
+
+
+def test_mask_to_polygon_accepts_the_same_classes_file(tmp_path):
+    source = make(tmp_path / "in", {"a": bordered_mask()})
+    (tmp_path / "c.json").write_text(json.dumps(CLASSES_WITH_BORDER))
+    args = ["mask-to-polygon", "--image", f"{source}/images/a.png", "--mask", f"{source}/masks/a.png"]
+    args += ["--output-txt", str(tmp_path / "a.txt"), "--classes", str(tmp_path / "c.json")]
+    assert CliRunner().invoke(app, args).exit_code == 0
+    assert [line[:2] for line in (tmp_path / "a.txt").read_text().splitlines()] == ["1 "]
+
+
+def test_classes_file_with_only_ignored_colors_is_refused(tmp_path):
+    source = make(tmp_path / "in", {n: bordered_mask() for n in "abc"})
+    with pytest.raises(ValueError, match="no class"):
+        build_yolo_dataset(str(tmp_path / "out"), source, classes=[((224, 224, 192), None)])

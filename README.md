@@ -75,6 +75,11 @@ Say what the classes are, depending on your masks:
 | Colored, one color per class | `--classes classes.json` |
 | Indexed (pixel value 1, 2, 3 = class) | `--indexed --names "cat,dog,bird"` |
 
+`classes.json` lists each color (red, green, blue) and its class. A color named `null` is ignored, such as the border in Pascal VOC masks:
+```json
+[[[255, 0, 0], "cat"], [[0, 0, 255], "dog"], [[224, 224, 192], null]]
+```
+
 *Options:*
 - `--format seg|box|obb`: Polygons (default), boxes or rotated boxes.
 - `--split 70,20,10`: Train, val and test percentages (this is the default). `--split 80,20` makes no test part.
@@ -142,6 +147,7 @@ segment-toolkit visualize \
   --label labels/sample.txt \
   --output visualization.png
 ```
+Previews keep the image's proportions and fit inside 640x640; change that with `--resize-width` and `--resize-height`.
 
 ---
 
