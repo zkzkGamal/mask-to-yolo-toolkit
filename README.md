@@ -81,7 +81,7 @@ Say what the classes are, depending on your masks:
 - `--epsilon 1.0`: Polygon simplification in mask pixels (0 keeps every point).
 - `--min-area AREA`: Drop objects of this many mask pixels or fewer.
 
-It ends with a summary of converted, skipped and failed images, and why. Images whose mask is empty are kept as background images. Unclear input stops with an error instead of a guess, and an output folder that is not empty is refused.
+It ends with a summary of converted, skipped and failed images, and why. Images whose mask is empty are kept as background images. Objects of the same class that touch each other in a mask become one object. Unclear input stops with an error instead of a guess, and an output folder that is not empty is refused.
 
 In Python:
 ```python
