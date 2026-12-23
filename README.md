@@ -112,6 +112,8 @@ segment-toolkit validate my_dataset --names lesion
 
 It exits with code 1 if there are errors, so it can guard a training script or CI. `--strict` fails on warnings too, and `--json report.json` saves every finding. In Python: `validate_dataset("yolo_dataset").ok`.
 
+It reads boxes, rotated boxes, polygons and keypoints (`kpt_shape` in `data.yaml`).
+
 ### See Your Labels in One Picture
 `preview` draws a contact sheet: random images of a YOLO dataset with their labels on top, so you can see at a glance if a conversion worked:
 ```bash

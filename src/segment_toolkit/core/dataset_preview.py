@@ -61,14 +61,14 @@ def _shorten(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont,
         keep -= 1
     return "…"
 
-def _read_sample(split: str, path: str, class_count: int) -> _Sample:
+def _read_sample(split: str, path: str, class_count: int, keypoints: Optional[Tuple[int, int]]) -> _Sample:
     label = _label_path(path)
     sample = _Sample(split, path)
     if not os.path.isfile(label):
         sample.has_label = False
         return sample
     report = ValidationReport(dataset="", kind="yolo")
-    _check_label(label, class_count, report)
+    _check_label(label, class_count, report, keypoints)
     invalid = {issue.line for issue in report.errors}
     sample.invalid_lines = len(invalid)
     if None in invalid:  # The whole file is unreadable.
@@ -112,7 +112,9 @@ def _load(path: str) -> Optional[Image.Image]:
     )
     return Image.fromarray(image[..., ::-1])
 
-def _draw_labels(picture: Image.Image, sample: _Sample, names: Sequence[str]) -> Image.Image:
+def _draw_labels(
+    picture: Image.Image, sample: _Sample, names: Sequence[str], keypoints: Optional[Tuple[int, int]] = None
+) -> Image.Image:
     """
     Draws the outlines at three times the size and shrinks them, which gives smooth lines.
     """
@@ -122,7 +124,16 @@ def _draw_labels(picture: Image.Image, sample: _Sample, names: Sequence[str]) ->
     tags = []
     # Large objects first, so small ones on top of them stay visible.
     shapes = []
+    dots = []
     for class_id, values in sample.objects:
+        if keypoints:
+            step = keypoints[1]
+            for i in range(4, len(values), step):
+                x, y = values[i:i + 2]
+                # Points that are not labeled have visibility 0 or are written as 0 0.
+                if (x or y) and (step == 2 or values[i + 2]):
+                    dots.append((x * width * zoom, y * height * zoom, class_id))
+            values = values[:4]
         if len(values) == 4:
             x, y, w, h = values
             points = [(x - w / 2, y - h / 2), (x + w / 2, y - h / 2), (x + w / 2, y + h / 2), (x - w / 2, y + h / 2)]
@@ -139,6 +150,10 @@ def _draw_labels(picture: Image.Image, sample: _Sample, names: Sequence[str]) ->
             draw.polygon(scaled, fill=_color(class_id) + (80,))
         draw.line(scaled + scaled[:2], fill=_color(class_id) + (255,), width=2 * zoom, joint="curve")
         layer = Image.alpha_composite(layer, shape)
+    draw = ImageDraw.Draw(layer)
+    for x, y, class_id in dots:
+        r = 3 * zoom
+        draw.ellipse([x - r, y - r, x + r, y + r], fill=_color(class_id) + (255,), outline=(0, 0, 0, 255), width=zoom)
     picture = Image.alpha_composite(picture.convert("RGBA"), layer.resize((width, height), Image.LANCZOS)).convert("RGB")
 
     if len(tags) <= MAX_NAME_TAGS:
@@ -200,7 +215,7 @@ def preview_dataset(
         raise ValueError("--count and --columns must be at least 1.")
 
     report = ValidationReport(dataset=os.path.dirname(yaml_path), kind="yolo")
-    names, folders = _read_config(yaml_path, report)
+    names, folders, keypoints = _read_config(yaml_path, report)
     if not names or not folders:
         problem = report.errors[0].detail if report.errors else "it has no names or images"
         raise ValueError(f"Can't use {yaml_path}: {problem}. Run the validate command for details.")
@@ -225,14 +240,14 @@ def preview_dataset(
             path: part for path, part in images.items()
             if os.path.basename(path) in only or os.path.splitext(os.path.basename(path))[0] in only
         }
-    samples = [_read_sample(part, path, len(names)) for path, part in images.items()]
+    samples = [_read_sample(part, path, len(names), keypoints) for path, part in images.items()]
     chosen = samples if only else _choose(samples, count, seed)
 
     # Draw every picture first; the tallest one sets the height of the rows.
     pictures = []
     for sample in chosen:
         plain = _load(sample.path)
-        labeled = _draw_labels(plain, sample, names) if plain else None
+        labeled = _draw_labels(plain, sample, names, keypoints) if plain else None
         pictures.append(([plain, labeled] if side_by_side else [labeled], _status(sample, plain is not None)))
     row_height = max([p.size[1] for shown, _ in pictures for p in shown if p] or [PICTURE_SIZE // 2])
 
