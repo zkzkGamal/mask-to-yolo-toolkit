@@ -1,4 +1,4 @@
 """
 This module defines the current version of the segment-toolkit package.
 """
-__version__ = "2.1.3"
+__version__ = "2.2.0"

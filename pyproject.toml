@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "segment_toolkit"
-version = "2.1.3"
+version = "2.2.0"
 description = "Convert segmentation masks to YOLO labels (bounding boxes, OBB, polygons) and back"
 readme = "README.md"
 keywords = ["yolo", "yolov8", "yolo11", "segmentation", "mask", "polygon", "obb", "ultralytics", "dataset"]
