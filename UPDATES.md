@@ -1,6 +1,6 @@
 # Segment Toolkit — Update Checklist
 
-A tracked list of updates for **segment-toolkit** (current version: `2.1.2`).
+A tracked list of updates for **segment-toolkit** (current version: `2.1.3`).
 Items are ordered by impact for new users and package adoption.
 
 ## Already shipped
@@ -53,7 +53,7 @@ Items are ordered by impact for new users and package adoption.
   - Add import/export for COCO JSON, Pascal VOC XML, and LabelMe JSON.
 - [ ] **9. Expand test coverage**
   - Add tests for batch dataset mode, splitting, CLI commands, JSON/CSV ground truth, multi-class colored masks, error paths.
-- [ ] **10. Optimize batch mask matching**
+- [x] **10. Optimize batch mask matching** (v2.1.3)
   - Cache mask directory listings instead of rescanning per image.
 - [ ] **11. Improve docs and examples**
   - Add `classes.json` sample, quickstart notebook, API reference for metrics/transforms, and PyPI keywords/badges.
