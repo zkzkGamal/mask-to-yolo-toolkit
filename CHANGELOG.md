@@ -9,10 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [2.4.0] - 2026-12-23
+
 ### Added
 - `validate` warns if there are very few validation images: under 5% of the training and validation images, and fewer than 100.
 - `validate` warns about classes with less than 10% of the training objects of the most common class.
 - `validate` and `preview` warn if a copied or moved dataset has a `data.yaml` that still points to another folder.
+- The README has a demo video.
 
 ---
 
