@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `convert` turns a folder of images and masks into a training-ready YOLO dataset in one command: labels (`--format seg`, `box` or `obb`), train/val/test split and `data.yaml`, with a summary of converted, skipped and failed images. In Python: `build_yolo_dataset`.
+- `convert --indexed` reads indexed masks, where the pixel value is the class number.
+
 ---
 
 ## [2.1.3] - 2026-12-23

@@ -76,8 +76,8 @@ def check_black_and_white(gray_mask: np.ndarray, mask_path: str) -> None:
     if dark.size == content.size:
         raise ValueError(
             f"mask is not black and white: its gray values are {shown}, and white must be above 127. "
-            "It looks like an indexed mask (pixel value = class number) or a colored one. Indexed masks are "
-            "not supported yet; for colored masks use mask-to-polygon with --classes"
+            "It looks like an indexed mask (pixel value = class number) or a colored one. For those, use the "
+            "convert command with --indexed or --classes"
         )
     if dark.size > content.size / 2:
         logger.warning(
