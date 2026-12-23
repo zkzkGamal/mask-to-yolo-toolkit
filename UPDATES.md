@@ -1,6 +1,6 @@
 # Segment Toolkit — Update Checklist
 
-A tracked list of updates for **segment-toolkit** (current version: `2.2.0`).
+A tracked list of updates for **segment-toolkit** (current version: `2.3.0`).
 Items are ordered by impact for new users and package adoption.
 
 ## Already shipped
