@@ -28,6 +28,7 @@ from ..core.mask_to_polygon import MaskToPolygonConverter
 from ..core.polygon_to_mask import PolygonToMaskConverter
 from ..core.dataset_builder import build_yolo_dataset
 from ..core.dataset_validator import ISSUES, validate_dataset
+from ..core.dataset_preview import preview_dataset
 from ..utils.logger import logger
 
 app = typer.Typer(help="Segment Toolkit: Convert segmentation masks to/from YOLO format annotations.")
@@ -235,6 +236,36 @@ def validate(
     _print_report(report)
     if report.errors or (strict and report.warnings):
         raise typer.Exit(code=1)
+
+@app.command("preview")
+def preview(
+    dataset: str = typer.Argument(..., help="YOLO dataset folder or data.yaml."),
+    output: str = typer.Option(..., "--output", help="Picture to write (.png or .jpg)."),
+    count: int = typer.Option(12, "--count", help="How many images to show."),
+    split: Optional[str] = typer.Option(None, "--split", help="Show only train, val or test."),
+    only: Optional[str] = typer.Option(None, "--only", help="Show these images instead of random ones (names, comma-separated)."),
+    side_by_side: bool = typer.Option(False, "--side-by-side", help="Show the plain image next to each labeled one."),
+    columns: int = typer.Option(4, "--columns", help="Pictures per row."),
+    seed: int = typer.Option(42, "--seed", help="Another number picks other images."),
+):
+    """
+    Draw a contact sheet: a sample of a YOLO dataset with its labels, in one picture.
+    """
+    try:
+        shown = preview_dataset(
+            dataset,
+            output,
+            count=count,
+            split=split,
+            only=[n.strip() for n in only.split(",") if n.strip()] if only else None,
+            side_by_side=side_by_side,
+            columns=columns,
+            seed=seed,
+        )
+    except (ValueError, OSError) as e:
+        logger.error(str(e))
+        raise typer.Exit(code=1)
+    typer.echo(f"Saved {len(shown)} image(s) to {output}")
 
 @app.command("mask-to-yolo")
 def mask_to_yolo(

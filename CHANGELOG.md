@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `validate` checks a dataset before training: a YOLO dataset from any tool, or a folder of images and masks. It reports errors (invalid labels, damaged images, mixed boxes and polygons, broken `data.yaml`) and warnings (missing labels, the same image in two splits, duplicates), with `--strict` and `--json`. In Python: `validate_dataset`.
+- `preview` draws a contact sheet of a YOLO dataset: random images with their labels, every class and split included if there is room. Options: `--count`, `--split`, `--only`, `--side-by-side`, `--columns`, `--seed`. In Python: `preview_dataset`.
 
 ### Changed
 - New dependency: PyYAML, to read `data.yaml` files.
